@@ -294,6 +294,44 @@ namespace bluepeak_api.Migrations
                     b.ToTable("Products");
                 });
 
+            modelBuilder.Entity("bluepeak_api.Models.ProductRelationship", b =>
+                {
+                    b.Property<int>("ProductRelationshipId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    MySqlPropertyBuilderExtensions.UseMySqlIdentityColumn(b.Property<int>("ProductRelationshipId"));
+
+                    b.Property<int>("ChildProductId")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("tinyint(1)");
+
+                    b.Property<int>("OrganisationId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("ParentProductId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("UnitsPerParent")
+                        .HasColumnType("int");
+
+                    b.HasKey("ProductRelationshipId");
+
+                    b.HasIndex("ChildProductId");
+
+                    b.HasIndex("ParentProductId");
+
+                    b.HasIndex("OrganisationId", "ParentProductId", "ChildProductId")
+                        .IsUnique();
+
+                    b.ToTable("ProductRelationships");
+                });
+
             modelBuilder.Entity("bluepeak_api.Models.Refund", b =>
                 {
                     b.Property<int>("RefundId")
@@ -575,6 +613,114 @@ namespace bluepeak_api.Migrations
                     b.ToTable("SaleItems");
                 });
 
+            modelBuilder.Entity("bluepeak_api.Models.StockConversion", b =>
+                {
+                    b.Property<int>("StockConversionId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    MySqlPropertyBuilderExtensions.UseMySqlIdentityColumn(b.Property<int>("StockConversionId"));
+
+                    b.Property<int>("ChildProductId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("ChildQuantity")
+                        .HasColumnType("int");
+
+                    b.Property<string>("ConversionType")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("varchar(20)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<string>("Notes")
+                        .HasMaxLength(500)
+                        .HasColumnType("varchar(500)");
+
+                    b.Property<int>("OrganisationId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("ParentProductId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("ParentQuantity")
+                        .HasColumnType("int");
+
+                    b.Property<int>("PerformedByUserId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("UnitsPerParent")
+                        .HasColumnType("int");
+
+                    b.HasKey("StockConversionId");
+
+                    b.HasIndex("ChildProductId");
+
+                    b.HasIndex("ParentProductId");
+
+                    b.HasIndex("OrganisationId", "CreatedAt");
+
+                    b.ToTable("StockConversions");
+                });
+
+            modelBuilder.Entity("bluepeak_api.Models.StockMovement", b =>
+                {
+                    b.Property<int>("StockMovementId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    MySqlPropertyBuilderExtensions.UseMySqlIdentityColumn(b.Property<int>("StockMovementId"));
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<string>("MovementType")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("varchar(30)");
+
+                    b.Property<string>("Notes")
+                        .HasMaxLength(500)
+                        .HasColumnType("varchar(500)");
+
+                    b.Property<int>("OrganisationId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("PerformedByUserId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("ProductId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("QuantityChange")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Reference")
+                        .HasMaxLength(100)
+                        .HasColumnType("varchar(100)");
+
+                    b.Property<int>("StockAfter")
+                        .HasColumnType("int");
+
+                    b.Property<int>("StockBefore")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("StockConversionId")
+                        .HasColumnType("int");
+
+                    b.HasKey("StockMovementId");
+
+                    b.HasIndex("ProductId");
+
+                    b.HasIndex("StockConversionId");
+
+                    b.HasIndex("OrganisationId", "ProductId", "CreatedAt");
+
+                    b.ToTable("StockMovements");
+                });
+
             modelBuilder.Entity("bluepeak_api.Models.TaskAssignment", b =>
                 {
                     b.Property<int>("TaskAssignmentId")
@@ -763,6 +909,25 @@ namespace bluepeak_api.Migrations
                     b.Navigation("Organisation");
                 });
 
+            modelBuilder.Entity("bluepeak_api.Models.ProductRelationship", b =>
+                {
+                    b.HasOne("bluepeak_api.Models.Product", "ChildProduct")
+                        .WithMany("ChildRelationships")
+                        .HasForeignKey("ChildProductId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("bluepeak_api.Models.Product", "ParentProduct")
+                        .WithMany("ParentRelationships")
+                        .HasForeignKey("ParentProductId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("ChildProduct");
+
+                    b.Navigation("ParentProduct");
+                });
+
             modelBuilder.Entity("bluepeak_api.Models.Refund", b =>
                 {
                     b.HasOne("bluepeak_api.Models.User", "ProcessedByUser")
@@ -881,6 +1046,39 @@ namespace bluepeak_api.Migrations
                     b.Navigation("Sale");
                 });
 
+            modelBuilder.Entity("bluepeak_api.Models.StockConversion", b =>
+                {
+                    b.HasOne("bluepeak_api.Models.Product", null)
+                        .WithMany()
+                        .HasForeignKey("ChildProductId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("bluepeak_api.Models.Product", null)
+                        .WithMany()
+                        .HasForeignKey("ParentProductId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("bluepeak_api.Models.StockMovement", b =>
+                {
+                    b.HasOne("bluepeak_api.Models.Product", "Product")
+                        .WithMany()
+                        .HasForeignKey("ProductId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("bluepeak_api.Models.StockConversion", "StockConversion")
+                        .WithMany("Movements")
+                        .HasForeignKey("StockConversionId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.Navigation("Product");
+
+                    b.Navigation("StockConversion");
+                });
+
             modelBuilder.Entity("bluepeak_api.Models.TaskAssignment", b =>
                 {
                     b.HasOne("bluepeak_api.Models.TaskItem", "TaskItem")
@@ -954,6 +1152,13 @@ namespace bluepeak_api.Migrations
                     b.Navigation("UserPermissions");
                 });
 
+            modelBuilder.Entity("bluepeak_api.Models.Product", b =>
+                {
+                    b.Navigation("ChildRelationships");
+
+                    b.Navigation("ParentRelationships");
+                });
+
             modelBuilder.Entity("bluepeak_api.Models.Refund", b =>
                 {
                     b.Navigation("Items");
@@ -967,6 +1172,11 @@ namespace bluepeak_api.Migrations
             modelBuilder.Entity("bluepeak_api.Models.Sale", b =>
                 {
                     b.Navigation("Items");
+                });
+
+            modelBuilder.Entity("bluepeak_api.Models.StockConversion", b =>
+                {
+                    b.Navigation("Movements");
                 });
 
             modelBuilder.Entity("bluepeak_api.Models.TaskItem", b =>

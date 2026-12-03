@@ -20,6 +20,14 @@ public DbSet<UserPermission> UserPermissions => Set<UserPermission>();
 
     public DbSet<Message> Messages => Set<Message>();
 
+public DbSet<ProductRelationship> ProductRelationships =>
+    Set<ProductRelationship>();
+
+public DbSet<StockConversion> StockConversions =>
+    Set<StockConversion>();
+
+public DbSet<StockMovement> StockMovements =>
+    Set<StockMovement>();
 public DbSet<RefundRequest> RefundRequests => Set<RefundRequest>();
 
     public DbSet<Sale> Sales => Set<Sale>();
@@ -37,6 +45,80 @@ public DbSet<RefundItem> RefundItems => Set<RefundItem>();
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
+
+        // ========================================
+// PRODUCT PACKAGING RELATIONSHIPS
+// ========================================
+
+
+
+modelBuilder.Entity<ProductRelationship>()
+    .HasIndex(x => new
+    {
+        x.OrganisationId,
+        x.ParentProductId,
+        x.ChildProductId
+    })
+    .IsUnique();
+
+modelBuilder.Entity<ProductRelationship>()
+    .HasOne(x => x.ParentProduct)
+    .WithMany(x => x.ParentRelationships)
+    .HasForeignKey(x => x.ParentProductId)
+    .OnDelete(DeleteBehavior.Restrict);
+
+modelBuilder.Entity<ProductRelationship>()
+    .HasOne(x => x.ChildProduct)
+    .WithMany(x => x.ChildRelationships)
+    .HasForeignKey(x => x.ChildProductId)
+    .OnDelete(DeleteBehavior.Restrict);
+
+// ========================================
+// STOCK CONVERSIONS
+// ========================================
+
+modelBuilder.Entity<StockConversion>()
+    .HasOne<Product>()
+    .WithMany()
+    .HasForeignKey(x => x.ParentProductId)
+    .OnDelete(DeleteBehavior.Restrict);
+
+modelBuilder.Entity<StockConversion>()
+    .HasOne<Product>()
+    .WithMany()
+    .HasForeignKey(x => x.ChildProductId)
+    .OnDelete(DeleteBehavior.Restrict);
+
+modelBuilder.Entity<StockConversion>()
+    .HasIndex(x => new
+    {
+        x.OrganisationId,
+        x.CreatedAt
+    });
+
+// ========================================
+// STOCK MOVEMENTS
+// ========================================
+
+modelBuilder.Entity<StockMovement>()
+    .HasOne(x => x.Product)
+    .WithMany()
+    .HasForeignKey(x => x.ProductId)
+    .OnDelete(DeleteBehavior.Restrict);
+
+modelBuilder.Entity<StockMovement>()
+    .HasOne(x => x.StockConversion)
+    .WithMany(x => x.Movements)
+    .HasForeignKey(x => x.StockConversionId)
+    .OnDelete(DeleteBehavior.Restrict);
+
+modelBuilder.Entity<StockMovement>()
+    .HasIndex(x => new
+    {
+        x.OrganisationId,
+        x.ProductId,
+        x.CreatedAt
+    });
 
 
 modelBuilder.Entity<Organisation>()

@@ -168,6 +168,18 @@ builder.Services.AddScoped<IAuthService, AuthService>();
 builder.Services.AddScoped<IProductRepository, ProductRepository>();
 builder.Services.AddScoped<IProductService, ProductService>();
 
+builder.Services.AddScoped<
+    IProductRelationshipService,
+    ProductRelationshipService>();
+
+    builder.Services.AddScoped<
+    IStockConversionService,
+    StockConversionService>();
+
+builder.Services.AddScoped<
+    IStockMovementService,
+    StockMovementService>();
+
 var app = builder.Build();
 
 // Force the web root

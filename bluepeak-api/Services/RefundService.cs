@@ -223,9 +223,35 @@ public class RefundService : IRefundService
         throw new InvalidOperationException(
             $"Invalid stock quantity for sale item {saleItem.SaleItemId}.");
     }
+int stockBefore = product.QuantityInStock;
 
-    product.QuantityInStock = checked(
-        product.QuantityInStock + stockToRestore);
+int stockAfter = checked(
+    stockBefore + stockToRestore);
+
+product.QuantityInStock = stockAfter;
+
+_context.StockMovements.Add(new StockMovement
+{
+    OrganisationId = OrganisationId,
+
+    ProductId = product.ProductId,
+
+    QuantityChange = stockToRestore,
+
+    StockBefore = stockBefore,
+
+    StockAfter = stockAfter,
+
+    MovementType = "Refund",
+
+    Reference = $"RefundRequest:{request.RefundRequestId}",
+
+    Notes = $"Refund restoration for {product.ProductName}",
+
+    PerformedByUserId = adminUserId,
+
+    CreatedAt = DateTime.UtcNow
+});
 
     var refundItem = new RefundItem
     {

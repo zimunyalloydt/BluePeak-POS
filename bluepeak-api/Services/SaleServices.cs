@@ -206,6 +206,31 @@ public async Task<int> ProcessSaleAsync(
 
                 product.QuantityInStock -= stockQuantity;
 
+                _context.StockMovements.Add(new StockMovement
+{
+    OrganisationId = organisationId,
+
+    ProductId = product.ProductId,
+
+    QuantityChange = -stockQuantity,
+
+    StockBefore = checked(
+        product.QuantityInStock + stockQuantity),
+
+    StockAfter = product.QuantityInStock,
+
+    MovementType = "Sale",
+
+    Reference = clientSaleId,
+
+    Notes = $"Sale of {item.Quantity} {saleUnitType} " +
+            $"of {product.ProductName}",
+
+    PerformedByUserId = userId,
+
+    CreatedAt = DateTime.UtcNow
+});
+
                 decimal itemTotal = unitPrice * item.Quantity;
 
                 subtotal += itemTotal;

@@ -85,6 +85,10 @@ public async Task<IActionResult> AddStock(
             Message = ex.Message
         });
     }
+    catch (UnauthorizedAccessException)
+{
+    return Forbid();
+}
 }
 
 [HttpPost("{id:int}/stock/remove")]
@@ -118,6 +122,10 @@ public async Task<IActionResult> RemoveStock(
         {
             Message = ex.Message
         });
+    }
+    catch (UnauthorizedAccessException)
+    {
+        return Forbid();
     }
 }
     [HttpDelete("{id:int}")]

@@ -33,7 +33,7 @@ public ProductService(
 private int CurrentOrganisationId =>
     _organisationContext.OrganisationId;
 
-    private async Task EnsureManageProductsPermissionAsync()
+    private async Task<int> EnsureManageProductsPermissionAsync()
 {
     var user = _httpContextAccessor.HttpContext?.User;
 
@@ -56,10 +56,29 @@ private int CurrentOrganisationId =>
         "Manage Products");
 
     if (!hasPermission)
+{
+    throw new UnauthorizedAccessException(
+        "You do not have permission to manage products.");
+}
+
+return userId;
+}
+
+private int GetCurrentUserId()
+{
+    var user = _httpContextAccessor.HttpContext?.User;
+
+    var userIdClaim =
+        user?.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+
+    if (!int.TryParse(userIdClaim, out var userId) ||
+        userId <= 0)
     {
         throw new UnauthorizedAccessException(
-            "You do not have permission to manage products.");
+            "Unable to identify the authenticated user.");
     }
+
+    return userId;
 }
 public async Task<IEnumerable<ProductDto>> GetAllAsync()
 {
@@ -194,7 +213,7 @@ public async Task<bool> UpdateAsync(
     int id,
     UpdateProductDto dto)
 {
-    await EnsureManageProductsPermissionAsync();
+    var userId = await EnsureManageProductsPermissionAsync();
     var organisationId = CurrentOrganisationId;
 
     var product = await _repository.GetByProductIdAsync(
@@ -275,46 +294,85 @@ product.IsActive = dto.IsActive;
 
     return true;
 }
+
 public async Task<ProductDto?> AddStockAsync(
-    
     int productId,
     StockAdjustmentDto dto)
 {
     await EnsureManageProductsPermissionAsync();
+
     if (dto.Quantity <= 0)
     {
         throw new ArgumentException(
             "Quantity must be greater than zero.");
     }
-    var product =
-        await _repository.GetByProductIdAsync(
-            productId,
-            CurrentOrganisationId);
+
+    var product = await _repository.GetByProductIdAsync(
+        productId,
+        CurrentOrganisationId);
+
     if (product == null)
         return null;
-    product.QuantityInStock += dto.Quantity;
+
+    int userId = GetCurrentUserId();
+
+    int stockBefore = product.QuantityInStock;
+
+    int stockAfter = checked(
+        stockBefore + dto.Quantity);
+
+    product.QuantityInStock = stockAfter;
+
+    var movement = new StockMovement
+    {
+        OrganisationId = CurrentOrganisationId,
+        ProductId = product.ProductId,
+
+        QuantityChange = dto.Quantity,
+
+        StockBefore = stockBefore,
+        StockAfter = stockAfter,
+
+        MovementType = "StockReceived",
+
+        Reference = "ManualAdjustment",
+
+        Notes = string.IsNullOrWhiteSpace(dto.Reason)
+            ? "Stock received"
+            : dto.Reason.Trim(),
+
+        PerformedByUserId = userId,
+
+        CreatedAt = DateTime.UtcNow
+    };
+
+    await _context.StockMovements.AddAsync(movement);
+
     _repository.Update(product);
+
     await _repository.SaveChangesAsync();
+
     return MapToDto(product);
 }
 public async Task<ProductDto?> RemoveStockAsync(
-
-    
     int productId,
     StockAdjustmentDto dto)
 {
     await EnsureManageProductsPermissionAsync();
+
     if (dto.Quantity <= 0)
     {
         throw new ArgumentException(
             "Quantity must be greater than zero.");
     }
-    var product =
-        await _repository.GetByProductIdAsync(
-            productId,
-            CurrentOrganisationId);
+
+    var product = await _repository.GetByProductIdAsync(
+        productId,
+        CurrentOrganisationId);
+
     if (product == null)
         return null;
+
     if (product.QuantityInStock < dto.Quantity)
     {
         throw new InvalidOperationException(
@@ -322,14 +380,49 @@ public async Task<ProductDto?> RemoveStockAsync(
             $"Only {product.QuantityInStock} unit(s) " +
             "are currently in stock.");
     }
-    product.QuantityInStock -= dto.Quantity;
+
+    int userId = GetCurrentUserId();
+
+    int stockBefore = product.QuantityInStock;
+
+    int stockAfter = stockBefore - dto.Quantity;
+
+    product.QuantityInStock = stockAfter;
+
+    var movement = new StockMovement
+    {
+        OrganisationId = CurrentOrganisationId,
+        ProductId = product.ProductId,
+
+        QuantityChange = -dto.Quantity,
+
+        StockBefore = stockBefore,
+        StockAfter = stockAfter,
+
+        MovementType = "StockRemoved",
+
+        Reference = "ManualAdjustment",
+
+        Notes = string.IsNullOrWhiteSpace(dto.Reason)
+            ? "Stock removed"
+            : dto.Reason.Trim(),
+
+        PerformedByUserId = userId,
+
+        CreatedAt = DateTime.UtcNow
+    };
+
+    await _context.StockMovements.AddAsync(movement);
+
     _repository.Update(product);
+
     await _repository.SaveChangesAsync();
+
     return MapToDto(product);
 }
 public async Task<bool> DeleteAsync(int id)
 {
-    await EnsureManageProductsPermissionAsync();
+    int userId = await EnsureManageProductsPermissionAsync();
     var organisationId = CurrentOrganisationId;
     var product =
         await _repository.GetByProductIdAsync(

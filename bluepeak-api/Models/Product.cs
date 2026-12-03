@@ -69,4 +69,11 @@ public decimal? SellingPricePerPack { get; set; }
     public Organisation? Organisation { get; set; }
 
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+
+    // Packaging relationships.
+public ICollection<ProductRelationship> ParentRelationships { get; set; }
+    = new List<ProductRelationship>();
+
+public ICollection<ProductRelationship> ChildRelationships { get; set; }
+    = new List<ProductRelationship>();
 }
