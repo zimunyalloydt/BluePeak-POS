@@ -459,7 +459,7 @@ FROM sale_items si
                     ON q.localSaleId = si.localSaleId
                 WHERE
                     si.productId = ?
-                    AND q.status IN ('pending', 'failed')
+                    AND q.status IN ('pending', 'failed', 'syncing')
                 `,
                 product.productId
             );
@@ -592,7 +592,7 @@ export async function getLocalProducts() {
         imageUrl: string | null;
         isActive: number;
         sellingPricePerPack: number | null;
-        stockType: string;
+        stockType: "SingleUnit" | "Pack";
         unitsPerPack: number;
     }>(
         `
@@ -614,18 +614,38 @@ export async function getLocalProducts() {
         `
     );
 
-    return products.map((product) => ({
+ return products.map((product) => {
+    const unitsPerPack = Math.max(
+        1,
+        Number(product.unitsPerPack) || 1
+    );
+
+    const quantityInStock = Number(
+        product.quantityInStock
+    ) || 0;
+
+    const isPack = product.stockType === "Pack";
+
+    return {
         ...product,
 
-        // Calculate profit for locally cached products.
-       profit:
-    product.costPrice === null
-        ? null
-        : Number(product.sellingPrice) -
-          Number(product.costPrice),
+        profit:
+            product.costPrice === null
+                ? null
+                : Number(product.sellingPrice) -
+                  Number(product.costPrice),
 
         isActive: product.isActive === 1,
-    }));
+
+        packsInStock: isPack
+            ? Math.floor(quantityInStock / unitsPerPack)
+            : 0,
+
+        looseUnitsInStock: isPack
+            ? quantityInStock % unitsPerPack
+            : quantityInStock,
+    };
+});
 }
 
 export async function getLocalSale(

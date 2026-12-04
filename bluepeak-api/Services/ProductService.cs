@@ -259,7 +259,8 @@ if (dto.UnitsPerPack.HasValue)
     product.UnitsPerPack = dto.UnitsPerPack.Value;
 }
 
-product.QuantityInStock = dto.QuantityInStock;
+// Stock must only be changed through dedicated stock
+// adjustment, conversion, sale, and refund operations.
 product.IsActive = dto.IsActive;
 
     if (dto.Image != null && dto.Image.Length > 0)

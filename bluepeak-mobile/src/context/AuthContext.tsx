@@ -17,10 +17,6 @@ import {
 
 import { login as apiLogin } from "../services/authService";
 
-import {
-    initializeLocalDatabase,
-    setActiveOrganisation,
-} from "../services/localDatabase";
 
 export type User = StoredAuthUser;
 
@@ -64,12 +60,6 @@ export function AuthProvider({
                 storedUser.organisationId > 0 &&
                 storedUser.organisationCode
             ) {
-                await setActiveOrganisation(
-                    storedUser.organisationId
-                );
-
-                await initializeLocalDatabase();
-
                 setToken(storedToken);
                 setUser(storedUser);
             } else {
@@ -162,27 +152,6 @@ organisationLogoUrl: result.organisationLogoUrl,
         ) {
             throw new Error(
                 "The authenticated account's organisation details are invalid."
-            );
-        }
-
-        /*
-         * Select and initialize the organisation database before
-         * allowing the application to navigate to its main screens.
-         */
-        try {
-            await setActiveOrganisation(
-                authenticatedUser.organisationId
-            );
-
-            await initializeLocalDatabase();
-        } catch (error) {
-            console.error(
-                "Failed to initialize organisation database:",
-                error
-            );
-
-            throw new Error(
-                "Could not open this organisation's local database. Please try again."
             );
         }
 

@@ -208,47 +208,92 @@ export default function AdminDashboard() {
                 </Text>
 
                 <View style={styles.menuGrid}>
-             <Pressable
-    style={styles.menuCard}
-    onPress={() =>
-        router.push("/admin/products")
-    }
->
-    <View style={styles.menuIcon}>
-        <Text style={styles.menuIconText}>
-            P
-        </Text>
-    </View>
+                    <Pressable
+                        style={styles.menuCard}
+                        onPress={() =>
+                            router.push("/admin/products")
+                        }
+                    >
+                        <View style={styles.menuIcon}>
+                            <Text style={styles.menuIconText}>
+                                P
+                            </Text>
+                        </View>
 
-    <Text style={styles.menuTitle}>
-        Products
-    </Text>
+                        <Text style={styles.menuTitle}>
+                            Products
+                        </Text>
 
-    <Text style={styles.menuDescription}>
-        Manage products
-    </Text>
-</Pressable>
+                        <Text style={styles.menuDescription}>
+                            Manage products
+                        </Text>
+                    </Pressable>
 
-<Pressable
-    style={styles.menuCard}
-    onPress={() =>
-        router.push("/admin/inventory-prediction")
-    }
->
-    <View style={styles.menuIcon}>
-        <Text style={styles.menuIconText}>
-            I
-        </Text>
-    </View>
+                    <Pressable
+                        style={styles.menuCard}
+                        onPress={() =>
+                            router.push("/admin/packaging")
+                        }
+                    >
+                        <View style={styles.menuIcon}>
+                            <Text style={styles.menuIconText}>
+                                📦
+                            </Text>
+                        </View>
 
-    <Text style={styles.menuTitle}>
-        Smart Inventory
-    </Text>
+                        <Text style={styles.menuTitle}>
+                            Packaging & Conversion
+                        </Text>
 
-    <Text style={styles.menuDescription}>
-        AI stock predictions
-    </Text>
-</Pressable>
+                        <Text style={styles.menuDescription}>
+                            Link products, break and build packs
+                        </Text>
+                    </Pressable>
+
+                    <Pressable
+                        style={styles.menuCard}
+                        onPress={() =>
+                            router.push(
+                                "/admin/inventory-prediction"
+                            )
+                        }
+                    >
+                        <View style={styles.menuIcon}>
+                            <Text style={styles.menuIconText}>
+                                I
+                            </Text>
+                        </View>
+
+                        <Text style={styles.menuTitle}>
+                            Smart Inventory
+                        </Text>
+
+                        <Text style={styles.menuDescription}>
+                            AI stock predictions
+                        </Text>
+                    </Pressable>
+
+                    <Pressable
+                        style={styles.menuCard}
+                        onPress={() =>
+                            router.push("/admin/stock-movements")
+                        }
+                    >
+                        <View style={styles.menuIcon}>
+                            <Text style={styles.menuIconText}>
+                                📊
+                            </Text>
+                        </View>
+
+                        <Text style={styles.menuTitle}>
+                            Stock Movements
+                        </Text>
+
+                        <Text style={styles.menuDescription}>
+                            View inventory movement history and
+                            stock changes
+                        </Text>
+                    </Pressable>
 
                     <Pressable
                         style={styles.menuCard}

@@ -27,8 +27,11 @@ interface LocalSale {
 interface LocalSaleItem {
     productId: number;
     quantity: number;
+    saleUnitType: "SingleUnit" | "Pack";
+    unitsPerPackAtSale: number;
+    stockQuantity: number;
+    unitPrice: number;
 }
-
 interface SyncSession {
     organisationId: number;
     userId: number;
@@ -141,8 +144,14 @@ async function getSaleItems(
 
     return db.getAllAsync<LocalSaleItem>(
         `
-        SELECT productId, quantity
-        FROM sale_items
+       SELECT
+    productId,
+    quantity,
+    saleUnitType,
+    unitsPerPackAtSale,
+    stockQuantity,
+    unitPrice
+FROM sale_items
         WHERE localSaleId = ?
         ORDER BY id ASC
         `,
@@ -182,11 +191,20 @@ async function syncOneSale(
          * backend. Do not upload a sale created by another cashier
          * using the current cashier's token.
          */
-        if (sale.userId !== session.userId) {
-            throw new Error(
-                "This offline sale belongs to another cashier. Sign in as the original cashier in this organisation to synchronize it."
-            );
-        }
+       if (sale.userId !== session.userId) {
+    console.warn(
+        `Skipping sale ${sale.localSaleId}. ` +
+        `It belongs to cashier ${sale.userId}, ` +
+        `not the currently authenticated cashier ${session.userId}.`
+    );
+
+    return {
+        localSaleId: sale.localSaleId,
+        success: false,
+        error:
+            "This offline sale belongs to another cashier. Sign in as the original cashier to synchronize it.",
+    };
+}
 
         const items = await getSaleItems(
             session,
@@ -201,18 +219,26 @@ async function syncOneSale(
             );
         }
 
-        const payload = {
-            clientSaleId: sale.localSaleId,
-            userId: sale.userId,
-            receiptToken: sale.receiptToken,
-            paymentMethod: sale.paymentMethod,
-            amountPaid: sale.amountPaid,
-            customerName: sale.customerName ?? undefined,
-            items: items.map((item) => ({
-                productId: item.productId,
-                quantity: item.quantity,
-            })),
-        };
+   const payload = {
+    clientSaleId: sale.localSaleId,
+    userId: sale.userId,
+    receiptToken: sale.receiptToken,
+    paymentMethod: sale.paymentMethod,
+    amountPaid: sale.amountPaid,
+    customerName: sale.customerName ?? undefined,
+
+    // Identifies a previously completed offline transaction.
+    isOfflineSync: true,
+
+    items: items.map((item) => ({
+        productId: item.productId,
+        quantity: item.quantity,
+        saleUnitType: item.saleUnitType,
+        unitsPerPackAtSale: item.unitsPerPackAtSale,
+        stockQuantity: item.stockQuantity,
+        unitPriceAtSale: item.unitPrice,
+    })),
+};
 
         console.log(
             `Synchronizing sale ${sale.localSaleId} for organisation ${session.organisationId}.`
