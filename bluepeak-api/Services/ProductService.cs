@@ -103,7 +103,7 @@ public async Task<IEnumerable<ProductDto>> SearchAsync(
         CurrentOrganisationId);
     return products.Select(MapToDto);
 }
-public async Task<bool> CreateAsync(CreateProductDto dto)
+public async Task<ProductDto?> CreateAsync(CreateProductDto dto)
 {
     await EnsureManageProductsPermissionAsync();
     Console.WriteLine("========== CREATE PRODUCT ==========");
@@ -122,7 +122,7 @@ public async Task<bool> CreateAsync(CreateProductDto dto)
             dto.ProductCode,
             organisationId))
     {
-        return false;
+        return null;
     }
     string? imagePath = null;
     if (dto.Image != null)
@@ -206,9 +206,9 @@ var product = new Product
 };
     await _repository.AddAsync(product);
     await _repository.SaveChangesAsync();
-    return true;
+    return MapToDto(product);
 }
-public async Task<bool> UpdateAsync(
+public async Task<ProductDto?> UpdateAsync(
     
     int id,
     UpdateProductDto dto)
@@ -221,7 +221,7 @@ public async Task<bool> UpdateAsync(
         organisationId);
 
     if (product == null)
-        return false;
+        return null;
 
     product.ProductName = dto.ProductName;
     product.Barcode = dto.Barcode;
@@ -293,7 +293,7 @@ product.IsActive = dto.IsActive;
     _repository.Update(product);
     await _repository.SaveChangesAsync();
 
-    return true;
+    return MapToDto(product);
 }
 
 public async Task<ProductDto?> AddStockAsync(

@@ -16,6 +16,7 @@ export interface SaleItem {
     saleUnitType: "SingleUnit" | "Pack";
     unitsPerPackAtSale: number;
     stockQuantity: number;
+    stockProductIdAtSale: number;
 }
 
 export interface CreateSaleRequest {
@@ -175,6 +176,7 @@ async function saveSaleLocally(
     saleUnitType: item.saleUnitType,
     unitsPerPackAtSale: item.unitsPerPackAtSale,
     stockQuantity: item.stockQuantity,
+    stockProductIdAtSale: item.stockProductIdAtSale,   // <-- ADD
 })),
     });
 

@@ -580,6 +580,8 @@ export default function CashierScreen() {
                 amountPaid: parsedAmountPaid,
                 customerName:
                     customerName.trim() || undefined,
+
+                    
                 items: cart.map((item) => ({
                     productId: item.product.productId,
                     quantity: item.quantity,
@@ -592,6 +594,7 @@ export default function CashierScreen() {
                     saleUnitType: item.saleUnitType,
                     unitsPerPackAtSale: item.unitsPerPackAtSale,
                     stockQuantity: item.stockQuantity,
+                    stockProductIdAtSale: item.product.productId,
                 })),
             });
 

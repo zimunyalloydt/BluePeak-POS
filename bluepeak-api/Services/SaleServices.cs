@@ -1,4 +1,3 @@
-
 using bluepeak_api.Data;
 using bluepeak_api.DTOs.Sales;
 using bluepeak_api.Interfaces;
@@ -69,8 +68,7 @@ public class SaleService : ISaleService
 
         if (string.IsNullOrWhiteSpace(dto.ClientSaleId))
         {
-            throw new ArgumentException(
-                "ClientSaleId is required.");
+            throw new ArgumentException("ClientSaleId is required.");
         }
 
         string clientSaleId = dto.ClientSaleId.Trim();
@@ -79,6 +77,12 @@ public class SaleService : ISaleService
         {
             throw new ArgumentException(
                 "A sale must contain at least one item.");
+        }
+
+        if (dto.AmountPaid < 0)
+        {
+            throw new ArgumentException(
+                "AmountPaid cannot be negative.");
         }
 
         // ==========================================
@@ -106,9 +110,6 @@ public class SaleService : ISaleService
                 return existingSale.SaleId;
             }
 
-            // Transaction must be created inside the execution
-            // strategy because MySQL retry is enabled.
-
             await using var transaction =
                 await _context.Database.BeginTransactionAsync();
 
@@ -130,7 +131,8 @@ public class SaleService : ISaleService
                     CustomerName = dto.CustomerName,
                     PaymentMethod = dto.PaymentMethod,
                     AmountPaid = dto.AmountPaid,
-                    SaleDate = DateTime.UtcNow
+                    SaleDate = DateTime.UtcNow,
+                    Items = new List<SaleItem>()
                 };
 
                 // ==========================================
@@ -144,9 +146,6 @@ public class SaleService : ISaleService
                         throw new ArgumentException(
                             "Sale quantities must be greater than zero.");
                     }
-
-                    // Read product without tracking.
-                    // Stock will be changed directly in the database.
 
                     var product = await _context.Products
                         .AsNoTracking()
@@ -188,55 +187,84 @@ public class SaleService : ISaleService
                             "SaleUnitType must be SingleUnit or Pack.");
                     }
 
+                    // ==========================================
+                    // 7. RESOLVE STOCK SOURCE + PRICE + STOCK QTY
+                    // ==========================================
+                    //
+                    // Design: a Pack sale is fulfilled from the CHILD
+                    // product's stock (the individual units). The
+                    // relationship defines how many child units one
+                    // pack consumes. The parent product's own
+                    // QuantityInStock is NOT decremented for pack
+                    // sales — the child is the tracked unit.
+                    //
+                    // This matches the ProductRelationships model and
+                    // the break/build conversion flow used elsewhere.
+
+                    int stockProductId;
                     int stockQuantity;
                     int unitsPerPackAtSale;
                     decimal unitPrice;
 
-                    // ==========================================
-                    // 7. CALCULATE SALE SNAPSHOT
-                    // ==========================================
-
-                    if (dto.IsOfflineSync)
+                    if (saleUnitType == "Pack")
                     {
-                        // OFFLINE SALE:
-                        // Preserve the original historical values.
+                        var relationship = await _context.ProductRelationships
+                            .AsNoTracking()
+                            .FirstOrDefaultAsync(r =>
+                                r.ParentProductId == product.ProductId &&
+                                r.OrganisationId == organisationId &&
+                                (dto.IsOfflineSync || r.IsActive));
 
-                        if (!item.UnitsPerPackAtSale.HasValue ||
-                            !item.StockQuantity.HasValue ||
-                            !item.UnitPriceAtSale.HasValue)
+                        if (relationship == null)
                         {
-                            throw new ArgumentException(
-                                $"Offline sale item for {product.ProductName} " +
-                                "is missing historical sale information.");
+                            throw new InvalidOperationException(
+                                $"{product.ProductName} has no active child product relationship.");
                         }
 
-                        unitsPerPackAtSale =
-                            item.UnitsPerPackAtSale.Value;
+                        stockProductId = relationship.ChildProductId;
 
-                        stockQuantity =
-                            item.StockQuantity.Value;
+                        var childProduct = await _context.Products
+                            .AsNoTracking()
+                            .FirstOrDefaultAsync(p =>
+                                p.ProductId == stockProductId &&
+                                p.OrganisationId == organisationId &&
+                                (dto.IsOfflineSync || p.IsActive));
 
-                        unitPrice =
-                            item.UnitPriceAtSale.Value;
-
-                        if (unitPrice < 0)
+                        if (childProduct == null)
                         {
-                            throw new ArgumentException(
-                                "Historical sale prices cannot be negative.");
+                            throw new InvalidOperationException(
+                                "The child product associated with this pack could not be found.");
                         }
 
-                        if (stockQuantity <= 0)
+                        if (dto.IsOfflineSync)
                         {
-                            throw new ArgumentException(
-                                "Historical stock quantities must be greater than zero.");
-                        }
+                            // Preserve historical snapshot values.
+                            if (!item.UnitsPerPackAtSale.HasValue ||
+                                !item.StockQuantity.HasValue ||
+                                !item.StockProductIdAtSale.HasValue ||
+                                !item.UnitPriceAtSale.HasValue)
+                            {
+                                throw new ArgumentException(
+                                    $"Offline sale item for {product.ProductName} " +
+                                    "is missing historical sale information.");
+                            }
 
-                        if (saleUnitType == "Pack")
-                        {
+                            unitsPerPackAtSale = item.UnitsPerPackAtSale.Value;
+
+                            stockQuantity = item.StockQuantity.Value;
+
+                            unitPrice = item.UnitPriceAtSale.Value;
+
                             if (unitsPerPackAtSale <= 0)
                             {
                                 throw new ArgumentException(
                                     "Historical pack size must be greater than zero.");
+                            }
+
+                            if (unitPrice < 0)
+                            {
+                                throw new ArgumentException(
+                                    "Historical sale prices cannot be negative.");
                             }
 
                             int expectedStockQuantity = checked(
@@ -251,34 +279,14 @@ public class SaleService : ISaleService
                         }
                         else
                         {
-                            if (unitsPerPackAtSale != 1 ||
-                                stockQuantity != item.Quantity)
-                            {
-                                throw new ArgumentException(
-                                    $"Invalid historical single-unit quantity for " +
-                                    $"{product.ProductName}.");
-                            }
-                        }
-                    }
-                    else
-                    {
-                        // ONLINE SALE:
-                        // Current server configuration is authoritative.
+                            // ONLINE: current relationship is authoritative.
+                            stockProductId = relationship.ChildProductId;
+                            unitsPerPackAtSale = relationship.UnitsPerParent;
 
-                        if (saleUnitType == "Pack")
-                        {
-                            if (product.StockType != "Pack")
-                            {
-                                throw new InvalidOperationException(
-                                    $"{product.ProductName} is not configured for pack sales.");
-                            }
+                            stockQuantity = checked(
+                                item.Quantity * relationship.UnitsPerParent);
 
-                            if (product.UnitsPerPack <= 0)
-                            {
-                                throw new InvalidOperationException(
-                                    $"{product.ProductName} has an invalid pack configuration.");
-                            }
-
+                            // Pack price lives on the parent.
                             if (!product.SellingPricePerPack.HasValue ||
                                 product.SellingPricePerPack.Value <= 0)
                             {
@@ -286,21 +294,37 @@ public class SaleService : ISaleService
                                     $"{product.ProductName} has an invalid pack selling price.");
                             }
 
-                            stockQuantity = checked(
-                                item.Quantity * product.UnitsPerPack);
+                            unitPrice = product.SellingPricePerPack.Value;
+                        }
+                    }
+                    else
+                    {
+                        // SingleUnit sale: deduct from the product itself.
+                        stockProductId = product.ProductId;
 
-                            unitsPerPackAtSale =
-                                product.UnitsPerPack;
+                        if (dto.IsOfflineSync)
+                        {
+                            if (!item.UnitPriceAtSale.HasValue)
+                            {
+                                throw new ArgumentException(
+                                    $"Offline sale item for {product.ProductName} " +
+                                    "is missing historical sale information.");
+                            }
 
-                            unitPrice =
-                                product.SellingPricePerPack.Value;
+                            stockQuantity = item.Quantity;
+                            unitsPerPackAtSale = 1;
+                            unitPrice = item.UnitPriceAtSale.Value;
+
+                            if (unitPrice < 0)
+                            {
+                                throw new ArgumentException(
+                                    "Historical sale prices cannot be negative.");
+                            }
                         }
                         else
                         {
                             stockQuantity = item.Quantity;
-
                             unitsPerPackAtSale = 1;
-
                             unitPrice = product.SellingPrice;
                         }
                     }
@@ -309,130 +333,88 @@ public class SaleService : ISaleService
                     // 8. ATOMIC STOCK DEDUCTION
                     // ==========================================
 
-                    // IMPORTANT:
-                    // No tracked Product entity is modified here.
-                    //
-                    // ExecuteUpdateAsync performs the stock deduction
-                    // directly inside the database.
-                    //
-                    // This prevents two concurrent cashiers from
-                    // overselling the same inventory.
-
                     var stockQuery = _context.Products
                         .Where(p =>
-                            p.ProductId == product.ProductId &&
+                            p.ProductId == stockProductId &&
                             p.OrganisationId == organisationId);
 
                     if (!dto.IsOfflineSync)
                     {
-                        // Online sales must have sufficient stock.
-                        // The condition is evaluated atomically by SQL.
-
                         stockQuery = stockQuery.Where(p =>
                             p.IsActive &&
                             p.QuantityInStock >= stockQuantity);
                     }
 
-                    int affectedRows = await stockQuery
-                        .ExecuteUpdateAsync(setters =>
-                            setters.SetProperty(
-                                p => p.QuantityInStock,
-                                p => p.QuantityInStock - stockQuantity));
+                    int affectedRows = await stockQuery.ExecuteUpdateAsync(setters =>
+                        setters.SetProperty(
+                            p => p.QuantityInStock,
+                            p => p.QuantityInStock - stockQuantity));
 
                     if (affectedRows != 1)
                     {
-                        var currentProduct = await _context.Products
+                        var availableStock = await _context.Products
                             .AsNoTracking()
                             .Where(p =>
-                                p.ProductId == product.ProductId &&
+                                p.ProductId == stockProductId &&
                                 p.OrganisationId == organisationId)
-                            .Select(p => new
-                            {
-                                p.QuantityInStock,
-                                p.IsActive
-                            })
+                            .Select(p => p.QuantityInStock)
                             .FirstOrDefaultAsync();
-
-                        if (currentProduct == null ||
-                            (!dto.IsOfflineSync && !currentProduct.IsActive))
-                        {
-                            throw new InvalidOperationException(
-                                $"Product {product.ProductName} is no longer available.");
-                        }
 
                         throw new InvalidOperationException(
                             $"Insufficient stock for {product.ProductName}. " +
-                            $"Required: {stockQuantity} individual unit(s). " +
-                            $"Available: {currentProduct.QuantityInStock}.");
+                            $"Required: {stockQuantity}. Available: {availableStock}.");
                     }
-
-                    // Read the actual stock remaining after the atomic update.
-
-                    int stockAfter = await _context.Products
-                        .AsNoTracking()
-                        .Where(p =>
-                            p.ProductId == product.ProductId &&
-                            p.OrganisationId == organisationId)
-                        .Select(p => p.QuantityInStock)
-                        .SingleAsync();
-
-                    int stockBefore = checked(
-                        stockAfter + stockQuantity);
 
                     // ==========================================
                     // 9. RECORD STOCK MOVEMENT
                     // ==========================================
 
+                    int stockAfter = await _context.Products
+                        .AsNoTracking()
+                        .Where(p =>
+                            p.ProductId == stockProductId &&
+                            p.OrganisationId == organisationId)
+                        .Select(p => p.QuantityInStock)
+                        .SingleAsync();
+
+                    int stockBefore = checked(stockAfter + stockQuantity);
+
                     _context.StockMovements.Add(new StockMovement
                     {
                         OrganisationId = organisationId,
-
-                        ProductId = product.ProductId,
-
+                        ProductId = stockProductId,
                         QuantityChange = -stockQuantity,
-
                         StockBefore = stockBefore,
-
                         StockAfter = stockAfter,
-
                         MovementType = "Sale",
-
                         Reference = clientSaleId,
-
-                        Notes = dto.IsOfflineSync
-                            ? $"Offline sale synchronised: {item.Quantity} " +
-                              $"{saleUnitType} of {product.ProductName}"
-                            : $"Sale of {item.Quantity} {saleUnitType} " +
-                              $"of {product.ProductName}",
-
+                        Notes = $"Sale of {item.Quantity} {saleUnitType} " +
+                                $"of {product.ProductName}",
                         PerformedByUserId = userId,
-
                         CreatedAt = DateTime.UtcNow
                     });
 
                     // ==========================================
-                    // 10. CALCULATE SALE ITEM TOTAL
+                    // 10. BUILD SALE ITEM + ACCUMULATE SUBTOTAL
                     // ==========================================
 
-                    decimal itemTotal = unitPrice * item.Quantity;
+                    // The line total is charged at the price the
+                    // customer actually pays per sold unit:
+                    //  - Pack       -> SellingPricePerPack (or snapshot)
+                    //  - SingleUnit -> SellingPrice     (or snapshot)
+                    decimal lineTotal = unitPrice * item.Quantity;
 
-                    subtotal += itemTotal;
+                    subtotal += lineTotal;
 
                     sale.Items.Add(new SaleItem
                     {
                         ProductId = product.ProductId,
-
                         Quantity = item.Quantity,
-
                         SaleUnitType = saleUnitType,
-
                         UnitsPerPackAtSale = unitsPerPackAtSale,
-
                         StockQuantity = stockQuantity,
-
                         UnitPrice = unitPrice,
-
-                        Total = itemTotal
+                        Total = lineTotal
                     });
                 }
 
@@ -440,25 +422,24 @@ public class SaleService : ISaleService
                 // 11. FINALISE SALE
                 // ==========================================
 
+                if (dto.AmountPaid < subtotal)
+                {
+                    throw new InvalidOperationException(
+                        $"AmountPaid ({dto.AmountPaid:F2}) is less than the sale total " +
+                        $"({subtotal:F2}).");
+                }
+
                 sale.Subtotal = subtotal;
-
                 sale.Vat = 0m;
-
                 sale.Total = subtotal;
-
                 sale.ChangeGiven = sale.AmountPaid - sale.Total;
 
                 // ==========================================
                 // 12. SAVE EVERYTHING
                 // ==========================================
 
-                // Sale, sale items and stock movements are persisted
-                // within the same database transaction.
-
                 await _repository.AddSaleAsync(sale);
-
                 await _repository.SaveChangesAsync();
-
                 await transaction.CommitAsync();
 
                 return sale.SaleId;
@@ -466,11 +447,7 @@ public class SaleService : ISaleService
             catch (DbUpdateException)
             {
                 await transaction.RollbackAsync();
-
                 _context.ChangeTracker.Clear();
-
-                // Another request may have inserted the same sale
-                // while this request was processing.
 
                 var duplicateSale = await _context.Sales
                     .AsNoTracking()
@@ -488,16 +465,13 @@ public class SaleService : ISaleService
             catch
             {
                 await transaction.RollbackAsync();
-
                 _context.ChangeTracker.Clear();
-
                 throw;
             }
         });
     }
 
-    public async Task<List<SaleHistoryDto>> GetMySalesAsync(
-        int userId)
+    public async Task<List<SaleHistoryDto>> GetMySalesAsync(int userId)
     {
         int organisationId = _organisationContext.OrganisationId;
 
@@ -518,8 +492,7 @@ public class SaleService : ISaleService
             .ToListAsync();
     }
 
-    public async Task<SaleReceiptDto?> GetReceiptAsync(
-        int saleId)
+    public async Task<SaleReceiptDto?> GetReceiptAsync(int saleId)
     {
         int organisationId = _organisationContext.OrganisationId;
 
@@ -540,60 +513,29 @@ public class SaleService : ISaleService
         return new SaleReceiptDto
         {
             SaleId = sale.SaleId,
-
             SaleDate = sale.SaleDate,
-
             ReceiptToken = sale.ReceiptToken,
-
-            Cashier =
-                sale.User?.FirstName +
-                " " +
-                sale.User?.LastName,
-
+            Cashier = sale.User?.FirstName + " " + sale.User?.LastName,
             CustomerName = sale.CustomerName,
-
             PaymentMethod = sale.PaymentMethod,
-
             Subtotal = sale.Subtotal,
-
             Vat = sale.Vat,
-
             Total = sale.Total,
-
             AmountPaid = sale.AmountPaid,
-
             ChangeGiven = sale.ChangeGiven,
-
-            OrganisationName =
-                sale.Organisation?.Name ?? string.Empty,
-
-            OrganisationAddress =
-                sale.Organisation?.Address,
-
-            OrganisationPhoneNumber =
-                sale.Organisation?.PhoneNumber,
-
-            OrganisationEmail =
-                sale.Organisation?.Email,
-
-            OrganisationLogoUrl =
-                sale.Organisation?.LogoUrl,
-
+            OrganisationName = sale.Organisation?.Name ?? string.Empty,
+            OrganisationAddress = sale.Organisation?.Address,
+            OrganisationPhoneNumber = sale.Organisation?.PhoneNumber,
+            OrganisationEmail = sale.Organisation?.Email,
+            OrganisationLogoUrl = sale.Organisation?.LogoUrl,
             Items = sale.Items.Select(i => new SaleReceiptItemDto
             {
-                ProductName =
-                    i.Product?.ProductName ?? string.Empty,
-
+                ProductName = i.Product?.ProductName ?? string.Empty,
                 Quantity = i.Quantity,
-
                 SaleUnitType = i.SaleUnitType,
-
                 UnitsPerPackAtSale = i.UnitsPerPackAtSale,
-
                 StockQuantity = i.StockQuantity,
-
                 UnitPrice = i.UnitPrice,
-
                 Total = i.Total
             }).ToList()
         };

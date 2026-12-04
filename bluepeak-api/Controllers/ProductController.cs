@@ -40,23 +40,37 @@ public class ProductController : ControllerBase
         return Ok(await _service.SearchAsync(q));
     }
 
- [HttpPost]
-public async Task<IActionResult> Create([FromForm] CreateProductDto dto)
+[HttpPost]
+public async Task<IActionResult> Create(
+    [FromForm] CreateProductDto dto)
 {
     try
     {
-        var result = await _service.CreateAsync(dto);
+        var product = await _service.CreateAsync(dto);
 
-        if (!result)
+        if (product == null)
         {
-            return BadRequest("Product code already exists.");
+            return BadRequest(new
+            {
+                Message = "Product code already exists."
+            });
         }
 
-        return Ok("Product created.");
+        return CreatedAtAction(
+            nameof(Get),
+            new { id = product.ProductId },
+            product);
     }
     catch (UnauthorizedAccessException)
     {
         return Forbid();
+    }
+    catch (ArgumentException ex)
+    {
+        return BadRequest(new
+        {
+            Message = ex.Message
+        });
     }
 }
 
@@ -147,9 +161,9 @@ public async Task<IActionResult> Update(
 {
     var result = await _service.UpdateAsync(id, dto);
 
-    if (!result)
+    if (result == null)
         return NotFound();
 
-    return Ok("Updated.");
+    return Ok(result);
 }
 }

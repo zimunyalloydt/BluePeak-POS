@@ -9,10 +9,9 @@ public class CreateSaleItemDto
 
     public string SaleUnitType { get; set; } = "SingleUnit";
 
-    // Historical values supplied by offline transactions.
+    // Historical values retained for offline sales.
     public int? UnitsPerPackAtSale { get; set; }
-
     public int? StockQuantity { get; set; }
-
+    public int? StockProductIdAtSale { get; set; }
     public decimal? UnitPriceAtSale { get; set; }
 }

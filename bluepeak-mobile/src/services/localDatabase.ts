@@ -137,19 +137,23 @@ export async function initializeLocalDatabase(): Promise<void> {
             syncStatus TEXT NOT NULL DEFAULT 'pending'
         );
 
-        CREATE TABLE IF NOT EXISTS sale_items (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            localSaleId TEXT NOT NULL,
-            productId INTEGER NOT NULL,
-            productName TEXT NOT NULL,
-            quantity REAL NOT NULL,
-            unitPrice REAL NOT NULL,
-            costPrice REAL NOT NULL,
-            total REAL NOT NULL DEFAULT 0,
-            FOREIGN KEY (localSaleId)
-                REFERENCES sales(localSaleId)
-                ON DELETE CASCADE
-        );
+      CREATE TABLE IF NOT EXISTS sale_items (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    localSaleId TEXT NOT NULL,
+    productId INTEGER NOT NULL,
+    stockProductIdAtSale INTEGER,
+    productName TEXT NOT NULL,
+    quantity REAL NOT NULL,
+    unitPrice REAL NOT NULL,
+    costPrice REAL NOT NULL,
+    total REAL NOT NULL DEFAULT 0,
+    saleUnitType TEXT NOT NULL DEFAULT 'SingleUnit',
+    unitsPerPackAtSale INTEGER NOT NULL DEFAULT 1,
+    stockQuantity REAL NOT NULL DEFAULT 0,
+    FOREIGN KEY (localSaleId)
+        REFERENCES sales(localSaleId)
+        ON DELETE CASCADE
+);
 
         CREATE TABLE IF NOT EXISTS sync_queue (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -235,44 +239,59 @@ export async function initializeLocalDatabase(): Promise<void> {
         console.log("🛠️ Database migration: added sale_items.total");
     }
 
-const updatedSaleItemsColumns = await db.getAllAsync<{
-    name: string;
-}>("PRAGMA table_info(sale_items);");
+    const updatedSaleItemsColumns = await db.getAllAsync<{
+        name: string;
+    }>("PRAGMA table_info(sale_items);");
 
-const hasSaleUnitType = updatedSaleItemsColumns.some(
-    (column) => column.name === "saleUnitType"
-);
+    const hasStockProductIdAtSale = updatedSaleItemsColumns.some(
+        (column) => column.name === "stockProductIdAtSale"
+    );
 
-if (!hasSaleUnitType) {
-    await db.execAsync(`
-        ALTER TABLE sale_items
-        ADD COLUMN saleUnitType TEXT NOT NULL DEFAULT 'SingleUnit';
-    `);
-}
+    if (!hasStockProductIdAtSale) {
+        await db.execAsync(`
+            ALTER TABLE sale_items
+            ADD COLUMN stockProductIdAtSale INTEGER;
+        `);
 
-const hasUnitsPerPackAtSale = updatedSaleItemsColumns.some(
-    (column) => column.name === "unitsPerPackAtSale"
-);
+        console.log(
+            "Migration: added sale_items.stockProductIdAtSale"
+        );
+    }
 
-if (!hasUnitsPerPackAtSale) {
-    await db.execAsync(`
-        ALTER TABLE sale_items
-        ADD COLUMN unitsPerPackAtSale INTEGER NOT NULL DEFAULT 1;
-    `);
-}
+    const hasSaleUnitType = updatedSaleItemsColumns.some(
+        (column) => column.name === "saleUnitType"
+    );
 
-const hasStockQuantity = updatedSaleItemsColumns.some(
-    (column) => column.name === "stockQuantity"
-);
+    if (!hasSaleUnitType) {
+        await db.execAsync(`
+            ALTER TABLE sale_items
+            ADD COLUMN saleUnitType TEXT NOT NULL DEFAULT 'SingleUnit';
+        `);
+    }
 
-if (!hasStockQuantity) {
-    await db.execAsync(`
-        ALTER TABLE sale_items
-        ADD COLUMN stockQuantity REAL NOT NULL DEFAULT 0;
-    `);
-}
+    const hasUnitsPerPackAtSale = updatedSaleItemsColumns.some(
+        (column) => column.name === "unitsPerPackAtSale"
+    );
 
-// Existing sales were all recorded as individual units.
+    if (!hasUnitsPerPackAtSale) {
+        await db.execAsync(`
+            ALTER TABLE sale_items
+            ADD COLUMN unitsPerPackAtSale INTEGER NOT NULL DEFAULT 1;
+        `);
+    }
+
+    const hasStockQuantity = updatedSaleItemsColumns.some(
+        (column) => column.name === "stockQuantity"
+    );
+
+    if (!hasStockQuantity) {
+        await db.execAsync(`
+            ALTER TABLE sale_items
+            ADD COLUMN stockQuantity REAL NOT NULL DEFAULT 0;
+        `);
+    }
+
+    // Existing sales were all recorded as individual units.
 // Preserve their original stock quantities.
 await db.execAsync(`
     UPDATE sale_items
@@ -659,6 +678,7 @@ export async function getLocalSale(
         userId: number;
         paymentMethod: string;
         amountPaid: number;
+        stockProductIdAtSale: number;
         customerName: string | null;
         subtotal: number;
         vat: number;
@@ -674,6 +694,7 @@ export async function getLocalSale(
             serverSaleId,
             userId,
             paymentMethod,
+            stockProductIdAtSale,
             amountPaid,
             customerName,
             subtotal,
@@ -723,6 +744,7 @@ export async function getLocalSale(
         customerName: sale.customerName,
         subtotal: sale.subtotal,
         vat: sale.vat,
+        
         total: sale.total,
         changeGiven: sale.changeGiven,
         profit: sale.profit,
@@ -768,6 +790,7 @@ export type LocalSaleItem = {
     unitPrice: number;
     costPrice: number | null;
     total: number;
+    stockProductIdAtSale: number;
 
     saleUnitType: "SingleUnit" | "Pack";
     unitsPerPackAtSale: number;
@@ -985,25 +1008,28 @@ for (const item of sale.items) {
         for (const item of sale.items) {
      await db.runAsync(
     `
-    INSERT INTO sale_items (
-        localSaleId,
-        productId,
-        productName,
-        quantity,
-        unitPrice,
-        costPrice,
-        total,
-        saleUnitType,
-        unitsPerPackAtSale,
-        stockQuantity
-    )
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+   INSERT INTO sale_items (
+    localSaleId,
+    productId,
+    stockProductIdAtSale,
+    productName,
+    quantity,
+    unitPrice,
+    costPrice,
+    total,
+    saleUnitType,
+    unitsPerPackAtSale,
+    stockQuantity
+)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `,
     sale.localSaleId,
     item.productId,
+    item.stockProductIdAtSale,
     item.productName,
     item.quantity,
     item.unitPrice,
+    item.stockProductIdAtSale,
     item.costPrice,
     item.total,
     item.saleUnitType,

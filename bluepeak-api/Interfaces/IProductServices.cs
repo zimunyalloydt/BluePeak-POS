@@ -10,9 +10,9 @@ public interface IProductService
 
     Task<IEnumerable<ProductDto>> SearchAsync(string search);
 
-    Task<bool> CreateAsync(CreateProductDto dto);
+Task<ProductDto?> CreateAsync(CreateProductDto dto);
 
-    Task<bool> UpdateAsync(int id, UpdateProductDto dto);
+    Task<ProductDto?> UpdateAsync(int id, UpdateProductDto dto);
 
 Task<ProductDto?> AddStockAsync(
     int productId,
