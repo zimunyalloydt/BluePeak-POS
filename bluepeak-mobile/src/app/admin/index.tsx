@@ -191,7 +191,7 @@ export default function AdminDashboard() {
             route: "/admin/tasks",
             tint: "#93C5FD",
         },
-    ];
+    ] as const;
 
     return (
         <SafeAreaView style={styles.container}>

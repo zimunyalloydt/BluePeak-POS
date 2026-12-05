@@ -52,10 +52,10 @@ export interface Receipt {
   changeGiven: number;
   customerName?: string | null;
   organisationName?: string;
-organisationAddress?: string | null;
-organisationPhoneNumber?: string | null;
-organisationEmail?: string | null;
-organisationLogoUrl?: string | null;
+  organisationAddress?: string | null;
+  organisationPhoneNumber?: string | null;
+  organisationEmail?: string | null;
+  organisationLogoUrl?: string | null;
   items: ReceiptItem[];
 }
 
@@ -101,7 +101,6 @@ interface BluetoothEscposPrinterNative {
 /* ============================================================
    CONFIG
 ============================================================ */
-
 
 /** 80mm receipt width in normal-font characters. */
 const RECEIPT_WIDTH = 48;
@@ -239,43 +238,23 @@ export function truncate(value: string, maxLength: number): string {
   return `${value.substring(0, maxLength - 3)}...`;
 }
 
-/**
- * Format a receipt date as `M/D/YYYY HH:mm`.
- *
- * IMPORTANT: If the backend sends a local-time string like
- * "2026-04-13 17:51:00" (no timezone), passing it through
- * `new Date()` will treat it as UTC and shift the hours. We
- * parse that shape manually so the printed time matches the
- * store clock exactly.
- *
- * For true ISO strings (with `Z` or an offset), we fall back
- * to `Date` and use local getters.
- */
 function formatReceiptDate(value: string): string {
   if (!value) return "";
 
   const hasTimezone = /[zZ]$|[+-]\d{2}:?\d{2}$/.test(value);
-
-  // Preserve SQL-style timestamps that are already local time.
-  const sqlMatch = value.match(
-    /^(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2})/
-  );
+  const sqlMatch = value.match(/^(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2})/);
 
   if (sqlMatch && !hasTimezone) {
     const [, year, month, day, hours, minutes] = sqlMatch;
-
     return `${Number(month)}/${Number(day)}/${year} ${hours}:${minutes}`;
   }
 
-  // The API uses DateTime.UtcNow, but its ISO timestamp may not
-  // include Z. Treat timezone-free ISO timestamps as UTC.
   const parseValue =
     !hasTimezone && /^\d{4}-\d{2}-\d{2}T/.test(value)
       ? `${value}Z`
       : value;
 
   const date = new Date(parseValue);
-
   if (Number.isNaN(date.getTime())) return value;
 
   const parts = new Intl.DateTimeFormat("en-GB", {
@@ -292,39 +271,6 @@ function formatReceiptDate(value: string): string {
     parts.find((item) => item.type === type)?.value ?? "";
 
   return `${Number(part("month"))}/${Number(part("day"))}/${part("year")} ${part("hour")}:${part("minute")}`;
-}
-/** Right-align an amount against a label, padded to receipt width. */
-function amountLine(label: string, value: number): string {
-  const amount = formatMoney(value);
-  const spaces = RECEIPT_WIDTH - label.length - amount.length;
-  return label + " ".repeat(Math.max(1, spaces)) + amount + "\n";
-}
-
-/** Header row of the item table. */
-function itemHeader(): string {
-  return (
-    "Product".padEnd(27) +
-    "Price".padStart(7) +
-    "Qty".padStart(5) +
-    "Total".padStart(9) +
-    "\n"
-  );
-}
-
-/** One item row of the item table. */
-function itemRow(
-  productName: string,
-  unitPrice: number,
-  quantity: number,
-  total: number
-): string {
-  return (
-    truncate(productName, 27).padEnd(27) +
-    formatMoney(unitPrice).padStart(7) +
-    formatNumber(quantity).padStart(5) +
-    formatMoney(total).padStart(9) +
-    "\n"
-  );
 }
 
 const LINE = "-".repeat(RECEIPT_WIDTH) + "\n";
@@ -351,7 +297,6 @@ export const printerService = {
     const paired = parsed.paired ?? [];
     const found = parsed.found ?? [];
 
-    // Remove duplicate devices using their Bluetooth addresses.
     const uniqueDevices = new Map<string, PrinterDevice>();
 
     [...paired, ...found].forEach((device) => {
@@ -385,7 +330,6 @@ export const printerService = {
 
   async getSelectedPrinter(): Promise<PrinterDevice | null> {
     const saved = await getSavedSelectedPrinter();
-
     if (!saved) return null;
 
     return {
@@ -405,9 +349,7 @@ export const printerService = {
       `Selecting printer: ${device.name} (${device.address})`
     );
 
-    // Disconnect an existing connection if it belongs to another device.
-    const currentAddress =
-      await manager.getConnectedDeviceAddress();
+    const currentAddress = await manager.getConnectedDeviceAddress();
 
     if (
       currentAddress &&
@@ -416,13 +358,11 @@ export const printerService = {
       await manager.disconnect(currentAddress);
     }
 
-    // Persist the selection so it survives application restarts.
     await saveSelectedPrinter({
       name: device.name,
       address: device.address,
     });
 
-    // Connect to the selected printer.
     await manager.connect(device.address);
 
     console.log(`Connected to ${device.name}`);
@@ -444,12 +384,8 @@ export const printerService = {
       );
     }
 
-    console.log(
-      `Connecting to ${selected.name} (${selected.address})...`
-    );
-
+    console.log(`Connecting to ${selected.name} (${selected.address})...`);
     await manager.connect(selected.address);
-
     console.log(`Connected to ${selected.name}`);
 
     return {
@@ -460,38 +396,29 @@ export const printerService = {
 
   async isConnected(): Promise<boolean> {
     const { manager } = await ensureReady();
-
     return manager.isDeviceConnected();
   },
 
   async getConnectedPrinter(): Promise<PrinterDevice | null> {
     const { manager } = await ensureReady();
-
     return manager.getConnectedDevice();
   },
 
   async disconnect(): Promise<void> {
     const { manager } = await ensureReady();
-
     const address = await manager.getConnectedDeviceAddress();
-
     if (!address) return;
 
     console.log(`Disconnecting printer ${address}...`);
-
     await manager.disconnect(address);
   },
 
   async forgetSelectedPrinter(): Promise<void> {
     await this.disconnect();
     await clearSelectedPrinter();
-
     console.log("Selected printer forgotten.");
   },
 
-  /**
-   * Connect to the saved printer if it is not already connected.
-   */
   async ensureConnected(): Promise<{
     printer: BluetoothEscposPrinterNative;
     device: PrinterDevice;
@@ -499,10 +426,7 @@ export const printerService = {
     const { printer, manager } = await ensureReady();
 
     let connected = await manager.isDeviceConnected();
-
-    let device = connected
-      ? await manager.getConnectedDevice()
-      : null;
+    let device = connected ? await manager.getConnectedDevice() : null;
 
     const selected = await getSavedSelectedPrinter();
 
@@ -512,15 +436,12 @@ export const printerService = {
       );
     }
 
-    // If a different printer is connected, switch to the saved selection.
-    const currentAddress =
-      await manager.getConnectedDeviceAddress();
+    const currentAddress = await manager.getConnectedDeviceAddress();
 
     if (
       connected &&
       currentAddress &&
-      currentAddress.toLowerCase() !==
-        selected.address.toLowerCase()
+      currentAddress.toLowerCase() !== selected.address.toLowerCase()
     ) {
       await manager.disconnect(currentAddress);
       connected = false;
@@ -529,7 +450,6 @@ export const printerService = {
 
     if (!connected) {
       console.log(`Reconnecting to ${selected.name}...`);
-
       await manager.connect(selected.address);
       connected = true;
     }
@@ -557,7 +477,6 @@ export const printerService = {
     console.log(`Testing printer: ${device.name}`);
 
     await printer.printerInit();
-
     await printer.printerAlign(1);
 
     await printer.printText("BLUEPEAK POS\n", {
@@ -566,7 +485,6 @@ export const printerService = {
     });
 
     await printer.printText("PRINTER TEST\n\n", {});
-
     await printer.printerAlign(0);
 
     await printer.printText(LINE, {});
@@ -576,13 +494,8 @@ export const printerService = {
     await printer.printText(LINE, {});
 
     await printer.printerAlign(1);
+    await printer.printText("Bluetooth printing works!\n\n", {});
 
-    await printer.printText(
-      "Bluetooth printing works!\n\n",
-      {}
-    );
-
-    // Feed paper before attempting to cut.
     await printer.printText("\n".repeat(15), {});
 
     await new Promise((resolve) => setTimeout(resolve, 2000));
@@ -598,8 +511,8 @@ export const printerService = {
   },
 
   /* ---------- Receipt ---------- */
-  /* ---------- Receipt ---------- */
-async printReceipt(receipt: Receipt): Promise<void> {
+  
+  async printReceipt(receipt: Receipt): Promise<void> {
     console.log("Printing receipt:", receipt.saleId);
 
     const { printer } = await this.ensureConnected();
@@ -609,217 +522,153 @@ async printReceipt(receipt: Receipt): Promise<void> {
     const cachedUser = await getUser();
 
     const organisationName =
-        receipt.organisationName?.trim() ||
-        cachedUser?.organisationName?.trim() ||
-        "COLDSTONE TRADING";
+      receipt.organisationName?.trim() ||
+      cachedUser?.organisationName?.trim() ||
+      "COLDSTONE TRADING";
 
     const organisationAddress =
-        receipt.organisationAddress?.trim() ||
-        cachedUser?.organisationAddress?.trim() ||
-        "";
+      receipt.organisationAddress?.trim() ||
+      cachedUser?.organisationAddress?.trim() ||
+      "";
 
     const organisationPhone =
-        receipt.organisationPhoneNumber?.trim() ||
-        cachedUser?.organisationPhoneNumber?.trim() ||
-        "";
+      receipt.organisationPhoneNumber?.trim() ||
+      cachedUser?.organisationPhoneNumber?.trim() ||
+      "";
 
     const width = RECEIPT_WIDTH;
-
     const line = "-".repeat(width) + "\n";
 
-    const money = (value: number) =>
-        formatMoney(value);
-
-    const rightAlign = (value: string) =>
-        value.padStart(width);
-
-    const amountLine = (label: string, value: number) => {
-        const amount = `$ ${money(value)}`;
-
-        return (
-            label +
-            amount.padStart(Math.max(1, width - label.length)) +
-            "\n"
-        );
-    };
+    const money = (value: number) => formatMoney(value);
 
     const wrapText = (value: string, maxWidth: number) => {
-        const words = value.split(/\s+/);
-        const lines: string[] = [];
-        let current = "";
+      const words = value.split(/\s+/);
+      const lines: string[] = [];
+      let current = "";
 
-        for (const word of words) {
-            if (!word) continue;
-
-            if ((current + " " + word).trim().length > maxWidth) {
-                if (current) lines.push(current);
-                current = word;
-            } else {
-                current = (current + " " + word).trim();
-            }
+      for (const word of words) {
+        if (!word) continue;
+        if ((current + " " + word).trim().length > maxWidth) {
+          if (current) lines.push(current);
+          current = word;
+        } else {
+          current = (current + " " + word).trim();
         }
-
-        if (current) lines.push(current);
-
-        return lines;
+      }
+      if (current) lines.push(current);
+      return lines;
     };
 
     /* =========================
-       BUSINESS HEADER
+       HEADER
     ========================= */
-
     await printer.printerAlign(0);
 
-    await printer.printText(
-        `${organisationName.toUpperCase()}\n`,
-        { widthtimes: 1, heigthtimes: 1 }
-    );
+    await printer.printText(`${organisationName.toUpperCase()}\n`, {
+      widthtimes: 1,
+      heigthtimes: 1,
+    });
 
     if (organisationAddress) {
-        const addressLines = wrapText(
-            organisationAddress,
-            width
-        );
-
-        for (const address of addressLines) {
-            await printer.printText(`${address}\n`, {});
-        }
+      const addressLines = wrapText(organisationAddress, width);
+      for (const address of addressLines) {
+        await printer.printText(`${address}\n`, {});
+      }
     }
 
     if (organisationPhone) {
-        await printer.printText(
-            `Cell: ${organisationPhone}\n`,
-            {}
-        );
+      await printer.printText(`Cell: ${organisationPhone}\n`, {});
     }
-
-    /* =========================
-       DATE AND TIME
-    ========================= */
-
-    const formattedDate = formatReceiptDate(receipt.saleDate);
-
-    const dateParts = formattedDate.split(" ");
-
-    const date = dateParts[0] || "";
-    const time = dateParts[1] || "";
 
     await printer.printText("\n", {});
 
-    await printer.printerAlign(2);
+    /* =========================
+       DATE, TIME, INVOICE
+    ========================= */
+    const formattedDate = formatReceiptDate(receipt.saleDate);
+    const dateParts = formattedDate.split(" ");
+    const date = dateParts[0] || "";
+    const time = dateParts[1] || "";
 
+    // Date (Right Aligned)
+    await printer.printerAlign(2);
     await printer.printText(`${date}\n`, {});
+    
+    // Time (Right Aligned, Immediately below Date)
     await printer.printText(`${time}\n`, {});
 
-    /* =========================
-       INVOICE NUMBER
-    ========================= */
-
+    // Invoice (Left Aligned)
     await printer.printerAlign(0);
-
-    await printer.printText(
-        `INVOICE: ${receipt.saleId}\n`,
-        {}
-    );
-
+    await printer.printText(`INVOICE: ${receipt.saleId}\n`, {});
     await printer.printText(line, {});
 
     /* =========================
        ITEMS
     ========================= */
-
     for (const item of receipt.items) {
-        const quantity = formatNumber(item.quantity);
+      const quantity = formatNumber(item.quantity);
+      // Appending .00 to match the image's "1.00 x"
+      const qtyWithDecimals = quantity.includes(".") ? quantity : `${quantity}.00`; 
+      
+      const productName = item.productName || "Unknown Product";
+      const itemDescription = `${qtyWithDecimals} x ${productName}`;
+      const itemAmount = money(item.total);
+      
+      const availableNameWidth = width - itemAmount.length - 1;
+      const descriptionLines = wrapText(itemDescription, availableNameWidth);
 
-        const productName = item.productName || "Unknown Product";
-
-        const itemDescription =
-            `${quantity} x ${productName}`;
-
-        const itemAmount = money(item.total);
-
-        const availableNameWidth =
-            width - itemAmount.length - 1;
-
-        const descriptionLines = wrapText(
-            itemDescription,
-            availableNameWidth
-        );
-
-        for (let index = 0; index < descriptionLines.length; index++) {
-            if (index === 0) {
-                const description =
-                    descriptionLines[index];
-
-                await printer.printText(
-                    description.padEnd(availableNameWidth) +
-                    itemAmount +
-                    "\n",
-                    {}
-                );
-            } else {
-                await printer.printText(
-                    `${descriptionLines[index]}\n`,
-                    {}
-                );
-            }
+      for (let index = 0; index < descriptionLines.length; index++) {
+        if (index === 0) {
+          const description = descriptionLines[index];
+          await printer.printText(
+            description.padEnd(availableNameWidth) + itemAmount + "\n",
+            {}
+          );
+        } else {
+          // Handle long product names on subsequent lines
+          await printer.printText(`${descriptionLines[index]}\n`, {});
         }
+      }
     }
 
-    await printer.printText("\n", {});
+    await printer.printText(line, {});
 
     /* =========================
-       PAYMENT SUMMARY
+       TOTALS
     ========================= */
+    // Right aligned but with a single space gap between text and $
+    const printTotalRow = async (label: string, value: number) => {
+      const amount = `$ ${money(value)}`;
+      const spacesNeeded = width - label.length - amount.length;
+      await printer.printText(label + " ".repeat(Math.max(1, spacesNeeded)) + amount + "\n", {});
+    };
 
-    await printer.printText(
-        amountLine("Total $", receipt.total),
-        {}
-    );
-
-    await printer.printText(
-        amountLine("USD Paid $", receipt.amountPaid),
-        {}
-    );
-
-    await printer.printText(
-        amountLine("Change $", receipt.changeGiven),
-        {}
-    );
-
-    /* =========================
-       CASHIER
-    ========================= */
+    await printTotalRow("Total", receipt.total);
+    await printTotalRow("USD Paid", receipt.amountPaid);
+    await printTotalRow("Change", receipt.changeGiven);
 
     await printer.printText("\n", {});
-
-    await printer.printerAlign(1);
-
-    await printer.printText(
-        `You were served by ${receipt.cashier || "Staff"}\n`,
-        {}
-    );
 
     /* =========================
        FOOTER
     ========================= */
+    await printer.printerAlign(1); // Center align
 
     await printer.printText(
-        "God bless you\n\n\n",
-        {}
+      `You were served by ${receipt.cashier?.toUpperCase() || "STAFF"}\n`,
+      {}
     );
+    
+    await printer.printText("God bless you\n\n\n", {});
 
     await printer.printerAlign(0);
 
-    // Feed paper before cutting.
-    await printer.printText("\n\n", {});
-
     try {
-        await printer.cutPaper();
+      await printer.cutPaper();
     } catch (error) {
-        console.log("Paper cutter unavailable:", error);
+      console.log("Paper cutter unavailable:", error);
     }
 
     console.log("Receipt printed successfully.");
-},
-}
+  },
+};
