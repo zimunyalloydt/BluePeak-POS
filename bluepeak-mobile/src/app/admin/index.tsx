@@ -39,7 +39,6 @@ export default function AdminDashboard() {
     const [pendingRefundCount, setPendingRefundCount] =
         useState(0);
 
-    // --- Hidden sales button tap gate ---
     const salesTapCount = useRef(0);
     const salesTapTimer = useRef<ReturnType<
         typeof setTimeout
@@ -56,11 +55,9 @@ export default function AdminDashboard() {
             setPendingRefundCount(pendingRefunds.length);
         } catch (error: any) {
             console.error("Dashboard error:", error);
-
             const message =
                 error?.response?.data?.message ||
                 "Failed to load dashboard.";
-
             Alert.alert("Dashboard Error", String(message));
         } finally {
             setLoading(false);
@@ -71,16 +68,13 @@ export default function AdminDashboard() {
     useFocusEffect(
         useCallback(() => {
             let cancelled = false;
-
             const run = async () => {
                 await Promise.resolve();
                 if (!cancelled) {
                     await loadDashboard();
                 }
             };
-
             run();
-
             return () => {
                 cancelled = true;
             };
@@ -97,25 +91,17 @@ export default function AdminDashboard() {
         router.replace("/");
     };
 
-    /**
-     * Hidden sales entry:
-     * requires 5 quick taps on the brand icon in the header.
-     * Resets if the user pauses for more than 2.5 seconds.
-     */
     const handleSalesPress = () => {
         salesTapCount.current += 1;
-
         if (salesTapTimer.current) {
             clearTimeout(salesTapTimer.current);
         }
-
         if (salesTapCount.current >= SALES_TAPS_REQUIRED) {
             salesTapCount.current = 0;
             salesTapTimer.current = null;
             router.push("/admin/sales");
             return;
         }
-
         salesTapTimer.current = setTimeout(() => {
             salesTapCount.current = 0;
             salesTapTimer.current = null;
@@ -125,14 +111,87 @@ export default function AdminDashboard() {
     if (loading) {
         return (
             <SafeAreaView style={styles.loadingScreen}>
-                <ActivityIndicator size="large" />
-
+                <ActivityIndicator size="large" color="#6EE7F9" />
                 <Text style={styles.loadingText}>
-                    Loading dashboard...
+                    Syncing control room...
                 </Text>
             </SafeAreaView>
         );
     }
+
+    const stats = [
+        {
+            label: "Sales",
+            value: `$${(dashboard?.todaySales ?? 0).toFixed(2)}`,
+            color: "#6EE7F9",
+        },
+        {
+            label: "Profit",
+            value: `$${(dashboard?.todayProfit ?? 0).toFixed(2)}`,
+            color: "#86EFAC",
+        },
+        {
+            label: "Txns",
+            value: String(dashboard?.transactions ?? 0),
+            color: "#FDE68A",
+        },
+        {
+            label: "Avg",
+            value: `$${(dashboard?.averageSale ?? 0).toFixed(2)}`,
+            color: "#C4B5FD",
+        },
+    ];
+
+    const navRows = [
+        {
+            key: "products",
+            emoji: "🗃️",
+            title: "Products",
+            desc: "Manage catalog & pricing",
+            route: "/admin/products",
+            tint: "#6EE7F9",
+        },
+        {
+            key: "packaging",
+            emoji: "📦",
+            title: "Product Creation",
+            desc: "Link products, break & build packs",
+            route: "/admin/packaging",
+            tint: "#FDE68A",
+        },
+        {
+            key: "prediction",
+            emoji: "🧠",
+            title: "Smart Inventory",
+            desc: "AI stock predictions",
+            route: "/admin/inventory-prediction",
+            tint: "#C4B5FD",
+        },
+        {
+            key: "movements",
+            emoji: "📊",
+            title: "Stock Movements",
+            desc: "Movement history & stock changes",
+            route: "/admin/stock-movements",
+            tint: "#86EFAC",
+        },
+        {
+            key: "users",
+            emoji: "👤",
+            title: "Staff",
+            desc: "Manage users & roles",
+            route: "/admin/users",
+            tint: "#FCA5A5",
+        },
+        {
+            key: "tasks",
+            emoji: "✅",
+            title: "Tasks",
+            desc: "Assign & track work",
+            route: "/admin/tasks",
+            tint: "#93C5FD",
+        },
+    ];
 
     return (
         <SafeAreaView style={styles.container}>
@@ -142,247 +201,223 @@ export default function AdminDashboard() {
                     <RefreshControl
                         refreshing={refreshing}
                         onRefresh={refresh}
+                        tintColor="#6EE7F9"
                     />
                 }
             >
-                {/* HEADER */}
-
-                <View style={styles.header}>
-                    <View>
-                        {/* Hidden 5-tap sales entry — tap the brand 5× */}
-                        <Pressable onPress={handleSalesPress}>
-                            <Text style={styles.brand}>
+                {/* TOP BAR */}
+                <View style={styles.topBar}>
+                    <Pressable onPress={handleSalesPress}>
+                        <View style={styles.brandPill}>
+                            <View style={styles.brandDot} />
+                            <Text style={styles.brandText}>
                                 BLUEPEAK
                             </Text>
-                        </Pressable>
-
-                        <Text style={styles.title}>
-                            Admin Dashboard
-                        </Text>
-
-                        <Text style={styles.subtitle}>
-                            Business overview
-                        </Text>
-                    </View>
+                        </View>
+                    </Pressable>
 
                     <Pressable
                         onPress={handleLogout}
                         style={styles.logoutButton}
                     >
                         <Text style={styles.logoutText}>
-                            Logout
+                            Sign out
                         </Text>
                     </Pressable>
                 </View>
 
-                {/* USER */}
+                {/* HERO */}
+                <View style={styles.hero}>
+                    <View style={styles.heroGlowA} />
+                    <View style={styles.heroGlowB} />
 
-                <View style={styles.userCard}>
-                    <View style={styles.avatar}>
-                        <Text style={styles.avatarText}>
-                            {user?.fullName
-                                ?.charAt(0)
-                                .toUpperCase()}
-                        </Text>
-                    </View>
+                    <Text style={styles.heroEyebrow}>
+                        ADMIN CONTROL ROOM
+                    </Text>
 
-                    <View>
-                        <Text style={styles.welcome}>
-                            Welcome back
+                    <Text style={styles.heroTitle}>
+                        Good to see you,{"\n"}
+                        <Text style={styles.heroName}>
+                            {user?.fullName?.split(" ")[0] ??
+                                "Admin"}
                         </Text>
+                    </Text>
 
-                        <Text style={styles.fullName}>
-                            {user?.fullName}
-                        </Text>
-
-                        <Text style={styles.role}>
-                            Administrator
-                        </Text>
+                    <View style={styles.heroFooter}>
+                        <View style={styles.heroAvatar}>
+                            <Text style={styles.heroAvatarText}>
+                                {user?.fullName
+                                    ?.charAt(0)
+                                    .toUpperCase()}
+                            </Text>
+                        </View>
+                        <View style={{ flex: 1 }}>
+                            <Text style={styles.heroRole}>
+                                Administrator
+                            </Text>
+                            <Text style={styles.heroMeta}>
+                                {dashboard?.transactions ??
+                                    0}{" "}
+                                transactions today
+                            </Text>
+                        </View>
                     </View>
                 </View>
 
-                {/* MANAGEMENT */}
-
-                <Text style={styles.sectionTitle}>
-                    Management
-                </Text>
-
-                <View style={styles.menuGrid}>
-                    <Pressable
-                        style={styles.menuCard}
-                        onPress={() =>
-                            router.push("/admin/products")
-                        }
-                    >
-                        <View style={styles.menuIcon}>
-                            <Text style={styles.menuIconText}>
-                                P
+                {/* STAT STRIP */}
+                <ScrollView
+                    horizontal
+                    showsHorizontalScrollIndicator={false}
+                    contentContainerStyle={styles.statStrip}
+                >
+                    {stats.map((s) => (
+                        <View
+                            key={s.label}
+                            style={styles.statCard}
+                        >
+                            <Text
+                                style={[
+                                    styles.statValue,
+                                    { color: s.color },
+                                ]}
+                            >
+                                {s.value}
+                            </Text>
+                            <Text style={styles.statLabel}>
+                                {s.label}
                             </Text>
                         </View>
+                    ))}
+                </ScrollView>
 
-                        <Text style={styles.menuTitle}>
-                            Products
-                        </Text>
-
-                        <Text style={styles.menuDescription}>
-                            Manage products
-                        </Text>
-                    </Pressable>
-
+                {/* REFUND ALERT */}
+                {pendingRefundCount > 0 && (
                     <Pressable
-                        style={styles.menuCard}
-                        onPress={() =>
-                            router.push("/admin/packaging")
-                        }
-                    >
-                        <View style={styles.menuIcon}>
-                            <Text style={styles.menuIconText}>
-                                📦
-                            </Text>
-                        </View>
-
-                        <Text style={styles.menuTitle}>
-                            Packaging & Conversion
-                        </Text>
-
-                        <Text style={styles.menuDescription}>
-                            Link products, break and build packs
-                        </Text>
-                    </Pressable>
-
-                    <Pressable
-                        style={styles.menuCard}
-                        onPress={() =>
-                            router.push(
-                                "/admin/inventory-prediction"
-                            )
-                        }
-                    >
-                        <View style={styles.menuIcon}>
-                            <Text style={styles.menuIconText}>
-                                I
-                            </Text>
-                        </View>
-
-                        <Text style={styles.menuTitle}>
-                            Smart Inventory
-                        </Text>
-
-                        <Text style={styles.menuDescription}>
-                            AI stock predictions
-                        </Text>
-                    </Pressable>
-
-                    <Pressable
-                        style={styles.menuCard}
-                        onPress={() =>
-                            router.push("/admin/stock-movements")
-                        }
-                    >
-                        <View style={styles.menuIcon}>
-                            <Text style={styles.menuIconText}>
-                                📊
-                            </Text>
-                        </View>
-
-                        <Text style={styles.menuTitle}>
-                            Stock Movements
-                        </Text>
-
-                        <Text style={styles.menuDescription}>
-                            View inventory movement history and
-                            stock changes
-                        </Text>
-                    </Pressable>
-
-                    <Pressable
-                        style={styles.menuCard}
-                        onPress={() =>
-                            router.push("/admin/users")
-                        }
-                    >
-                        <View style={styles.menuIcon}>
-                            <Text style={styles.menuIconText}>
-                                S
-                            </Text>
-                        </View>
-
-                        <Text style={styles.menuTitle}>
-                            Staff
-                        </Text>
-
-                        <Text style={styles.menuDescription}>
-                            Manage users
-                        </Text>
-                    </Pressable>
-
-                    <Pressable
-                        style={styles.menuCard}
+                        style={styles.alertCard}
                         onPress={() =>
                             router.push("/admin/refunds")
                         }
                     >
-                        <View style={styles.menuIcon}>
-                            <Text style={styles.menuIconText}>
-                                R
+                        <View style={styles.alertIcon}>
+                            <Text style={styles.alertIconText}>
+                                ⚠
                             </Text>
+                        </View>
+                        <View style={{ flex: 1 }}>
+                            <Text style={styles.alertTitle}>
+                                {pendingRefundCount} pending refund
+                                {pendingRefundCount > 1
+                                    ? "s"
+                                    : ""}
+                            </Text>
+                            <Text style={styles.alertDesc}>
+                                Tap to review requests
+                            </Text>
+                        </View>
+                        <Text style={styles.alertArrow}>
+                            →
+                        </Text>
+                    </Pressable>
+                )}
 
-                            {pendingRefundCount > 0 && (
-                                <View
-                                    style={styles.refundBadge}
+                {/* SECTION */}
+                <Text style={styles.sectionLabel}>
+                    MANAGEMENT
+                </Text>
+
+                <View style={styles.listGroup}>
+                    {navRows.map((row, idx) => (
+                        <Pressable
+                            key={row.key}
+                            style={[
+                                styles.navRow,
+                                idx !== navRows.length - 1 &&
+                                    styles.navRowDivider,
+                            ]}
+                            onPress={() => router.push(row.route)}
+                        >
+                            <View
+                                style={[
+                                    styles.navIcon,
+                                    {
+                                        backgroundColor:
+                                            row.tint + "22",
+                                        borderColor:
+                                            row.tint + "55",
+                                    },
+                                ]}
+                            >
+                                <Text
+                                    style={styles.navEmoji}
                                 >
-                                    <Text
-                                        style={
-                                            styles.refundBadgeText
-                                        }
-                                    >
-                                        {pendingRefundCount}
-                                    </Text>
-                                </View>
-                            )}
-                        </View>
+                                    {row.emoji}
+                                </Text>
+                            </View>
 
-                        <Text style={styles.menuTitle}>
-                            Refunds
-                        </Text>
+                            <View style={{ flex: 1 }}>
+                                <Text style={styles.navTitle}>
+                                    {row.title}
+                                </Text>
+                                <Text style={styles.navDesc}>
+                                    {row.desc}
+                                </Text>
+                            </View>
 
-                        <Text style={styles.menuDescription}>
-                            Review refund requests
-                        </Text>
-                    </Pressable>
-
-                    <Pressable
-                        style={styles.menuCard}
-                        onPress={() =>
-                            router.push("/admin/tasks")
-                        }
-                    >
-                        <View style={styles.menuIcon}>
-                            <Text style={styles.menuIconText}>
-                                T
+                            <Text style={styles.navArrow}>
+                                →
                             </Text>
-                        </View>
-
-                        <Text style={styles.menuTitle}>
-                            Tasks
-                        </Text>
-
-                        <Text style={styles.menuDescription}>
-                            Manage tasks
-                        </Text>
-                    </Pressable>
+                        </Pressable>
+                    ))}
                 </View>
 
-                {/* REFRESH */}
+                {/* REFUNDS AS ROW (always visible) */}
+                <Text style={styles.sectionLabel}>
+                    OPERATIONS
+                </Text>
 
+                <Pressable
+                    style={styles.wideCard}
+                    onPress={() => router.push("/admin/refunds")}
+                >
+                    <View style={styles.wideIcon}>
+                        <Text style={styles.wideIconText}>
+                            ↩
+                        </Text>
+                        {pendingRefundCount > 0 && (
+                            <View style={styles.badge}>
+                                <Text
+                                    style={styles.badgeText}
+                                >
+                                    {pendingRefundCount}
+                                </Text>
+                            </View>
+                        )}
+                    </View>
+                    <View style={{ flex: 1 }}>
+                        <Text style={styles.wideTitle}>
+                            Refunds
+                        </Text>
+                        <Text style={styles.wideDesc}>
+                            Review refund requests & issue
+                            approvals
+                        </Text>
+                    </View>
+                    <Text style={styles.navArrow}>→</Text>
+                </Pressable>
+
+                {/* REFRESH */}
                 <Pressable
                     onPress={refresh}
                     style={styles.refreshButton}
                 >
                     <Text style={styles.refreshButtonText}>
-                        Refresh Dashboard
+                        ⟳ Refresh data
                     </Text>
                 </Pressable>
+
+                <Text style={styles.footerNote}>
+                    Bluepeak POS · Admin build
+                </Text>
             </ScrollView>
         </SafeAreaView>
     );
@@ -391,197 +426,389 @@ export default function AdminDashboard() {
 const styles = StyleSheet.create({
     container: {
         flex: 1,
-        backgroundColor: "#F5F7FA",
+        backgroundColor: "#0A0E1A",
     },
 
     content: {
         padding: 18,
-        paddingBottom: 40,
+        paddingBottom: 48,
     },
 
     loadingScreen: {
         flex: 1,
         alignItems: "center",
         justifyContent: "center",
-        backgroundColor: "#F5F7FA",
+        backgroundColor: "#0A0E1A",
     },
 
     loadingText: {
-        marginTop: 12,
-        color: "#6B7280",
+        marginTop: 14,
+        color: "#6B7A99",
+        fontSize: 13,
+        letterSpacing: 0.5,
     },
 
-    header: {
+    /* TOP BAR */
+    topBar: {
         flexDirection: "row",
         justifyContent: "space-between",
-        alignItems: "flex-start",
+        alignItems: "center",
         marginBottom: 20,
     },
 
-    brand: {
-        fontSize: 22,
+    brandPill: {
+        flexDirection: "row",
+        alignItems: "center",
+        paddingHorizontal: 12,
+        paddingVertical: 8,
+        borderRadius: 999,
+        borderWidth: 1,
+        borderColor: "#1E2A44",
+        backgroundColor: "#0F1524",
+    },
+
+    brandDot: {
+        width: 8,
+        height: 8,
+        borderRadius: 4,
+        backgroundColor: "#6EE7F9",
+        marginRight: 8,
+    },
+
+    brandText: {
+        color: "#D6E3FF",
+        fontSize: 12,
         fontWeight: "900",
-        letterSpacing: 2,
-        color: "#0B1F3A",
-    },
-
-    title: {
-        fontSize: 24,
-        fontWeight: "800",
-        color: "#172033",
-        marginTop: 4,
-    },
-
-    subtitle: {
-        color: "#7B8492",
-        fontSize: 13,
-        marginTop: 3,
+        letterSpacing: 2.5,
     },
 
     logoutButton: {
-        backgroundColor: "#FFFFFF",
-        borderWidth: 1,
-        borderColor: "#DDE2E8",
-        borderRadius: 9,
-        paddingHorizontal: 13,
+        paddingHorizontal: 14,
         paddingVertical: 9,
+        borderRadius: 999,
+        borderWidth: 1,
+        borderColor: "#3A1A1F",
+        backgroundColor: "#1A0F13",
     },
 
     logoutText: {
-        color: "#D64545",
-        fontWeight: "700",
+        color: "#FCA5A5",
         fontSize: 12,
+        fontWeight: "700",
     },
 
-    userCard: {
-        backgroundColor: "#0B1F3A",
-        borderRadius: 16,
-        padding: 18,
-        flexDirection: "row",
-        alignItems: "center",
-        marginBottom: 26,
-    },
-
-    avatar: {
-        width: 50,
-        height: 50,
-        borderRadius: 25,
-        backgroundColor: "#FFFFFF",
-        alignItems: "center",
-        justifyContent: "center",
-        marginRight: 13,
-    },
-
-    avatarText: {
-        fontSize: 21,
-        fontWeight: "900",
-        color: "#0B1F3A",
-    },
-
-    welcome: {
-        color: "#AAB8CA",
-        fontSize: 11,
-    },
-
-    fullName: {
-        color: "#FFFFFF",
-        fontSize: 16,
-        fontWeight: "800",
-        marginTop: 2,
-    },
-
-    role: {
-        color: "#8FA1B8",
-        fontSize: 11,
-        marginTop: 2,
-    },
-
-    sectionTitle: {
-        fontSize: 19,
-        fontWeight: "800",
-        color: "#172033",
-        marginBottom: 12,
-    },
-
-    menuGrid: {
-        flexDirection: "row",
-        flexWrap: "wrap",
-        justifyContent: "space-between",
-        gap: 10,
-    },
-
-    menuCard: {
-        width: "48.5%",
-        backgroundColor: "#FFFFFF",
-        borderRadius: 14,
-        padding: 16,
+    /* HERO */
+    hero: {
+        borderRadius: 22,
+        padding: 20,
+        backgroundColor: "#111A2E",
         borderWidth: 1,
-        borderColor: "#E1E5EA",
-        minHeight: 135,
+        borderColor: "#1E2A44",
+        marginBottom: 16,
+        overflow: "hidden",
     },
 
-    menuIcon: {
-        width: 38,
-        height: 38,
-        borderRadius: 10,
-        backgroundColor: "#EAF1FF",
+    heroGlowA: {
+        position: "absolute",
+        top: -60,
+        right: -40,
+        width: 180,
+        height: 180,
+        borderRadius: 90,
+        backgroundColor: "#6EE7F9",
+        opacity: 0.14,
+    },
+
+    heroGlowB: {
+        position: "absolute",
+        bottom: -80,
+        left: -40,
+        width: 160,
+        height: 160,
+        borderRadius: 80,
+        backgroundColor: "#C4B5FD",
+        opacity: 0.12,
+    },
+
+    heroEyebrow: {
+        color: "#6EE7F9",
+        fontSize: 10,
+        fontWeight: "900",
+        letterSpacing: 2.5,
+        marginBottom: 10,
+    },
+
+    heroTitle: {
+        color: "#E8EEFF",
+        fontSize: 22,
+        fontWeight: "700",
+        lineHeight: 30,
+    },
+
+    heroName: {
+        color: "#FFFFFF",
+        fontWeight: "900",
+        fontSize: 24,
+    },
+
+    heroFooter: {
+        flexDirection: "row",
+        alignItems: "center",
+        marginTop: 18,
+    },
+
+    heroAvatar: {
+        width: 42,
+        height: 42,
+        borderRadius: 21,
+        borderWidth: 2,
+        borderColor: "#6EE7F9",
         alignItems: "center",
         justifyContent: "center",
-        marginBottom: 12,
+        marginRight: 12,
+        backgroundColor: "#0A0E1A",
     },
 
-    menuIconText: {
-        color: "#1769E0",
+    heroAvatarText: {
+        color: "#6EE7F9",
+        fontWeight: "900",
         fontSize: 17,
+    },
+
+    heroRole: {
+        color: "#E8EEFF",
+        fontSize: 13,
+        fontWeight: "700",
+    },
+
+    heroMeta: {
+        color: "#6B7A99",
+        fontSize: 11,
+        marginTop: 2,
+    },
+
+    /* STAT STRIP */
+    statStrip: {
+        gap: 10,
+        paddingRight: 4,
+        marginBottom: 16,
+    },
+
+    statCard: {
+        backgroundColor: "#111A2E",
+        borderRadius: 16,
+        borderWidth: 1,
+        borderColor: "#1E2A44",
+        paddingHorizontal: 16,
+        paddingVertical: 14,
+        minWidth: 108,
+    },
+
+    statValue: {
+        fontSize: 20,
+        fontWeight: "900",
+        marginBottom: 4,
+    },
+
+    statLabel: {
+        color: "#6B7A99",
+        fontSize: 11,
+        fontWeight: "600",
+        letterSpacing: 0.5,
+    },
+
+    /* ALERT */
+    alertCard: {
+        flexDirection: "row",
+        alignItems: "center",
+        backgroundColor: "#2A1D07",
+        borderRadius: 16,
+        borderWidth: 1,
+        borderColor: "#7A5410",
+        padding: 14,
+        marginBottom: 18,
+    },
+
+    alertIcon: {
+        width: 34,
+        height: 34,
+        borderRadius: 17,
+        backgroundColor: "#7A5410",
+        alignItems: "center",
+        justifyContent: "center",
+        marginRight: 12,
+    },
+
+    alertIconText: {
+        color: "#FDE68A",
+        fontSize: 16,
         fontWeight: "900",
     },
 
-    menuTitle: {
-        color: "#172033",
-        fontSize: 15,
+    alertTitle: {
+        color: "#FDE68A",
+        fontSize: 14,
         fontWeight: "800",
     },
 
-    menuDescription: {
-        color: "#7B8492",
+    alertDesc: {
+        color: "#B79555",
         fontSize: 11,
+        marginTop: 2,
+    },
+
+    alertArrow: {
+        color: "#FDE68A",
+        fontSize: 18,
+        marginLeft: 8,
+    },
+
+    /* SECTIONS */
+    sectionLabel: {
+        color: "#6B7A99",
+        fontSize: 11,
+        fontWeight: "900",
+        letterSpacing: 2,
+        marginBottom: 10,
         marginTop: 4,
     },
 
-    refreshButton: {
-        backgroundColor: "#FFFFFF",
+    listGroup: {
+        backgroundColor: "#111A2E",
+        borderRadius: 18,
         borderWidth: 1,
-        borderColor: "#DDE2E8",
-        borderRadius: 11,
-        paddingVertical: 14,
+        borderColor: "#1E2A44",
+        overflow: "hidden",
+        marginBottom: 18,
+    },
+
+    navRow: {
+        flexDirection: "row",
         alignItems: "center",
-        marginTop: 20,
+        padding: 14,
     },
 
-    refreshButtonText: {
-        color: "#1769E0",
+    navRowDivider: {
+        borderBottomWidth: 1,
+        borderBottomColor: "#1A2338",
+    },
+
+    navIcon: {
+        width: 42,
+        height: 42,
+        borderRadius: 12,
+        borderWidth: 1,
+        alignItems: "center",
+        justifyContent: "center",
+        marginRight: 12,
+    },
+
+    navEmoji: {
+        fontSize: 18,
+    },
+
+    navTitle: {
+        color: "#E8EEFF",
+        fontSize: 14,
         fontWeight: "800",
-        fontSize: 13,
     },
 
-    refundBadge: {
+    navDesc: {
+        color: "#6B7A99",
+        fontSize: 11,
+        marginTop: 2,
+    },
+
+    navArrow: {
+        color: "#3E4C6B",
+        fontSize: 18,
+        fontWeight: "900",
+    },
+
+    /* WIDE CARD (refunds) */
+    wideCard: {
+        flexDirection: "row",
+        alignItems: "center",
+        backgroundColor: "#111A2E",
+        borderRadius: 18,
+        borderWidth: 1,
+        borderColor: "#1E2A44",
+        padding: 14,
+        marginBottom: 18,
+    },
+
+    wideIcon: {
+        width: 42,
+        height: 42,
+        borderRadius: 12,
+        backgroundColor: "#3A1A1F",
+        alignItems: "center",
+        justifyContent: "center",
+        marginRight: 12,
+    },
+
+    wideIconText: {
+        color: "#FCA5A5",
+        fontSize: 18,
+        fontWeight: "900",
+    },
+
+    wideTitle: {
+        color: "#E8EEFF",
+        fontSize: 14,
+        fontWeight: "800",
+    },
+
+    wideDesc: {
+        color: "#6B7A99",
+        fontSize: 11,
+        marginTop: 2,
+    },
+
+    badge: {
         position: "absolute",
-        top: -7,
-        right: -7,
-        minWidth: 21,
-        height: 21,
-        paddingHorizontal: 5,
-        borderRadius: 11,
+        top: -6,
+        right: -6,
+        minWidth: 18,
+        height: 18,
+        paddingHorizontal: 4,
+        borderRadius: 9,
         backgroundColor: "#DC2626",
         alignItems: "center",
         justifyContent: "center",
         borderWidth: 2,
-        borderColor: "#FFFFFF",
+        borderColor: "#0A0E1A",
     },
 
-    refundBadgeText: {
+    badgeText: {
         color: "#FFFFFF",
-        fontSize: 10,
+        fontSize: 9,
         fontWeight: "900",
+    },
+
+    /* REFRESH */
+    refreshButton: {
+        borderRadius: 14,
+        paddingVertical: 15,
+        alignItems: "center",
+        borderWidth: 1,
+        borderColor: "#1E2A44",
+        backgroundColor: "#111A2E",
+        marginTop: 4,
+    },
+
+    refreshButtonText: {
+        color: "#6EE7F9",
+        fontWeight: "800",
+        fontSize: 13,
+        letterSpacing: 0.3,
+    },
+
+    footerNote: {
+        color: "#3E4C6B",
+        fontSize: 10,
+        textAlign: "center",
+        marginTop: 18,
+        letterSpacing: 1,
     },
 });

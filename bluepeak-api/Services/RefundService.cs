@@ -136,11 +136,17 @@ public class RefundService : IRefundService
         }).ToList();
     }
 
-    public async Task ApproveAsync(
-        int refundId,
-        int adminUserId)
+  public async Task ApproveAsync(
+    int refundId,
+    int adminUserId)
+{
+    await ValidateAdminAsync(adminUserId);
+
+    var strategy = _context.Database.CreateExecutionStrategy();
+
+    await strategy.ExecuteAsync(async () =>
     {
-        await ValidateAdminAsync(adminUserId);
+        _context.ChangeTracker.Clear();
 
         await using var transaction =
             await _context.Database.BeginTransactionAsync();
@@ -211,71 +217,55 @@ public class RefundService : IRefundService
             await _context.Refunds.AddAsync(refund);
 
             foreach (var saleItem in sale.Items)
-{
-    var product = saleItem.Product!;
+            {
+                var product = saleItem.Product!;
 
-    // Restore the exact individual-unit quantity
-    // deducted during the original sale.
-    int stockToRestore = saleItem.StockQuantity;
+                // Restore the exact individual-unit quantity
+                // deducted during the original sale.
+                int stockToRestore = saleItem.StockQuantity;
 
-    if (stockToRestore <= 0)
-    {
-        throw new InvalidOperationException(
-            $"Invalid stock quantity for sale item {saleItem.SaleItemId}.");
-    }
-int stockBefore = product.QuantityInStock;
+                if (stockToRestore <= 0)
+                {
+                    throw new InvalidOperationException(
+                        $"Invalid stock quantity for sale item {saleItem.SaleItemId}.");
+                }
 
-int stockAfter = checked(
-    stockBefore + stockToRestore);
+                int stockBefore = product.QuantityInStock;
 
-product.QuantityInStock = stockAfter;
+                int stockAfter = checked(
+                    stockBefore + stockToRestore);
 
-_context.StockMovements.Add(new StockMovement
-{
-    OrganisationId = OrganisationId,
+                product.QuantityInStock = stockAfter;
 
-    ProductId = product.ProductId,
+                _context.StockMovements.Add(new StockMovement
+                {
+                    OrganisationId = OrganisationId,
+                    ProductId = product.ProductId,
+                    QuantityChange = stockToRestore,
+                    StockBefore = stockBefore,
+                    StockAfter = stockAfter,
+                    MovementType = "Refund",
+                    Reference = $"RefundRequest:{request.RefundRequestId}",
+                    Notes = $"Refund restoration for {product.ProductName}",
+                    PerformedByUserId = adminUserId,
+                    CreatedAt = DateTime.UtcNow
+                });
 
-    QuantityChange = stockToRestore,
+                var refundItem = new RefundItem
+                {
+                    Refund = refund,
+                    SaleItemId = saleItem.SaleItemId,
+                    ProductId = saleItem.ProductId,
+                    Quantity = saleItem.Quantity,
+                    SaleUnitType = saleItem.SaleUnitType,
+                    UnitsPerPackAtSale = saleItem.UnitsPerPackAtSale,
+                    StockQuantity = stockToRestore,
+                    UnitPrice = saleItem.UnitPrice,
+                    Total = saleItem.Total
+                };
 
-    StockBefore = stockBefore,
-
-    StockAfter = stockAfter,
-
-    MovementType = "Refund",
-
-    Reference = $"RefundRequest:{request.RefundRequestId}",
-
-    Notes = $"Refund restoration for {product.ProductName}",
-
-    PerformedByUserId = adminUserId,
-
-    CreatedAt = DateTime.UtcNow
-});
-
-    var refundItem = new RefundItem
-    {
-        Refund = refund,
-
-        SaleItemId = saleItem.SaleItemId,
-
-        ProductId = saleItem.ProductId,
-
-        Quantity = saleItem.Quantity,
-
-        SaleUnitType = saleItem.SaleUnitType,
-
-        UnitsPerPackAtSale = saleItem.UnitsPerPackAtSale,
-
-        StockQuantity = stockToRestore,
-
-        UnitPrice = saleItem.UnitPrice,
-
-        Total = saleItem.Total
-    };
-
-    await _context.RefundItems.AddAsync(refundItem);
-}
+                await _context.RefundItems.AddAsync(refundItem);
+            }
 
             request.Status = "Completed";
             request.ApprovedByUserId = adminUserId;
@@ -283,6 +273,7 @@ _context.StockMovements.Add(new StockMovement
             request.CompletedAt = now;
 
             await _context.SaveChangesAsync();
+
             await transaction.CommitAsync();
         }
         catch
@@ -290,7 +281,8 @@ _context.StockMovements.Add(new StockMovement
             await transaction.RollbackAsync();
             throw;
         }
-    }
+    });
+}
 
 public async Task<RefundDetailsDto?> GetDetailsAsync(int refundRequestId)
 {

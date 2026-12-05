@@ -576,7 +576,12 @@ export default function CreateProduct() {
                     <TextInput
                         style={styles.input}
                         value={sellingPrice}
-                        onChangeText={setSellingPrice}
+                       onChangeText={(value) => {
+    setSellingPrice(value);
+    if (isPack) {
+        setChildSellingPrice(value);
+    }
+}}
                         placeholder="0.00"
                         keyboardType="decimal-pad"
                     />
