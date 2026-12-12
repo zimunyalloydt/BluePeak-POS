@@ -34,6 +34,10 @@ public Organisation? Organisation { get; set; }
     [Required]
     public string PasswordHash { get; set; } = string.Empty;
 
+
+
+[MaxLength(64)]
+public string? PasswordFingerprint { get; set; }
     public bool IsActive { get; set; } = true;
 
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;

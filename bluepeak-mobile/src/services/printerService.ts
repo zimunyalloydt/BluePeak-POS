@@ -103,7 +103,7 @@ interface BluetoothEscposPrinterNative {
 ============================================================ */
 
 /** 80mm receipt width in normal-font characters. */
-const RECEIPT_WIDTH = 48;
+const RECEIPT_WIDTH = 42;
 
 const PERMISSION_DENIED_MESSAGE =
   "Bluetooth permission was denied. " +
@@ -510,8 +510,7 @@ export const printerService = {
     console.log("Printer test completed.");
   },
 
-  /* ---------- Receipt ---------- */
-  
+//* ---------- Receipt ---------- */
   async printReceipt(receipt: Receipt): Promise<void> {
     console.log("Printing receipt:", receipt.saleId);
 
@@ -537,7 +536,7 @@ export const printerService = {
       "";
 
     const width = RECEIPT_WIDTH;
-    const line = "-".repeat(width) + "\n";
+    const dashedLine = "-".repeat(width) + "\n";
 
     const money = (value: number) => formatMoney(value);
 
@@ -548,6 +547,7 @@ export const printerService = {
 
       for (const word of words) {
         if (!word) continue;
+
         if ((current + " " + word).trim().length > maxWidth) {
           if (current) lines.push(current);
           current = word;
@@ -555,24 +555,30 @@ export const printerService = {
           current = (current + " " + word).trim();
         }
       }
+
       if (current) lines.push(current);
+
       return lines;
     };
 
     /* =========================
-       HEADER
+       BUSINESS HEADER
     ========================= */
+
     await printer.printerAlign(0);
 
+    // Print plainly (0 = normal size)
     await printer.printText(`${organisationName.toUpperCase()}\n`, {
-      widthtimes: 1,
-      heigthtimes: 1,
+      widthtimes: 0,
+      heigthtimes: 0,
     });
 
     if (organisationAddress) {
-      const addressLines = wrapText(organisationAddress, width);
-      for (const address of addressLines) {
-        await printer.printText(`${address}\n`, {});
+      const rawLines = organisationAddress.split(/\r?\n/);
+      for (const rawLine of rawLines) {
+        for (const wrapped of wrapText(rawLine, width)) {
+          await printer.printText(`${wrapped}\n`, {});
+        }
       }
     }
 
@@ -583,85 +589,97 @@ export const printerService = {
     await printer.printText("\n", {});
 
     /* =========================
-       DATE, TIME, INVOICE
+       INVOICE NUMBER, CUSTOMER & DATE/TIME
     ========================= */
+
     const formattedDate = formatReceiptDate(receipt.saleDate);
-    const dateParts = formattedDate.split(" ");
-    const date = dateParts[0] || "";
-    const time = dateParts[1] || "";
+    const [date = "", time = ""] = formattedDate.split(" ");
 
-    // Date (Right Aligned)
-    await printer.printerAlign(2);
-    await printer.printText(`${date}\n`, {});
+    const invoiceLeft = `INVOICE: ${receipt.saleId}`;
+    const invoicePadding = Math.max(1, width - invoiceLeft.length - date.length);
     
-    // Time (Right Aligned, Immediately below Date)
-    await printer.printText(`${time}\n`, {});
+    // Line 1: Invoice & Date
+    await printer.printText(
+      `${invoiceLeft}${" ".repeat(invoicePadding)}${date}\n`,
+      {}
+    );
 
-    // Invoice (Left Aligned)
-    await printer.printerAlign(0);
-    await printer.printText(`INVOICE: ${receipt.saleId}\n`, {});
-    await printer.printText(line, {});
+    // Line 2: Time (Right-aligned with dashes)
+    const timeDashes = "-".repeat(Math.max(0, width - time.length));
+    await printer.printText(`${timeDashes}${time}\n`, {});
+
+    // Line 3: Customer Name (if provided)
+    if (receipt.customerName && receipt.customerName.trim() !== "") {
+      await printer.printText(`CUSTOMER: ${receipt.customerName.trim().toUpperCase()}\n`, {});
+    }
 
     /* =========================
        ITEMS
     ========================= */
+
+    let totalQuantity = 0;
+
     for (const item of receipt.items) {
-      const quantity = formatNumber(item.quantity);
-      // Appending .00 to match the image's "1.00 x"
-      const qtyWithDecimals = quantity.includes(".") ? quantity : `${quantity}.00`; 
-      
+      const qtyNum = Number(item.quantity) || 0;
+      totalQuantity += qtyNum;
+
+      const quantityStr = qtyNum.toFixed(2);
       const productName = item.productName || "Unknown Product";
-      const itemDescription = `${qtyWithDecimals} x ${productName}`;
+      const itemDescription = `${quantityStr} x ${productName}`;
       const itemAmount = money(item.total);
-      
+
       const availableNameWidth = width - itemAmount.length - 1;
       const descriptionLines = wrapText(itemDescription, availableNameWidth);
 
       for (let index = 0; index < descriptionLines.length; index++) {
         if (index === 0) {
           const description = descriptionLines[index];
+          const spaces = Math.max(1, width - description.length - itemAmount.length);
           await printer.printText(
-            description.padEnd(availableNameWidth) + itemAmount + "\n",
+            `${description}${" ".repeat(spaces)}${itemAmount}\n`,
             {}
           );
         } else {
-          // Handle long product names on subsequent lines
           await printer.printText(`${descriptionLines[index]}\n`, {});
         }
       }
     }
 
-    await printer.printText(line, {});
+    // Dashed line with left-aligned total quantity (e.g., "1.00--------------------------------------")
+    const qtyFooter = totalQuantity.toFixed(2);
+    const qtyDashes = "-".repeat(Math.max(0, width - qtyFooter.length));
+    await printer.printText(`${qtyFooter}${qtyDashes}\n`, {});
 
     /* =========================
-       TOTALS
+       PAYMENT SUMMARY
     ========================= */
-    // Right aligned but with a single space gap between text and $
-    const printTotalRow = async (label: string, value: number) => {
-      const amount = `$ ${money(value)}`;
-      const spacesNeeded = width - label.length - amount.length;
-      await printer.printText(label + " ".repeat(Math.max(1, spacesNeeded)) + amount + "\n", {});
+
+    const summaryLine = (label: string, value: number) => {
+      const amount = money(value);
+      const labelColumnWidth = 26; 
+      const paddedLabel = label.padStart(labelColumnWidth);
+      const spaces = Math.max(1, width - paddedLabel.length - amount.length);
+      return `${paddedLabel}${" ".repeat(spaces)}${amount}\n`;
     };
 
-    await printTotalRow("Total", receipt.total);
-    await printTotalRow("USD Paid", receipt.amountPaid);
-    await printTotalRow("Change", receipt.changeGiven);
+    await printer.printText(summaryLine("Total $", receipt.total), {});
+    await printer.printText(summaryLine("USD Paid $", receipt.amountPaid), {});
+    await printer.printText(summaryLine("Change $", receipt.changeGiven), {});
+
+    /* =========================
+       CASHIER & FOOTER
+    ========================= */
 
     await printer.printText("\n", {});
 
-    /* =========================
-       FOOTER
-    ========================= */
-    await printer.printerAlign(1); // Center align
-
-    await printer.printText(
-      `You were served by ${receipt.cashier?.toUpperCase() || "STAFF"}\n`,
-      {}
-    );
-    
-    await printer.printText("God bless you\n\n\n", {});
-
     await printer.printerAlign(0);
+
+    const cashierName = (receipt.cashier || "Staff").toUpperCase();
+    await printer.printText(`You were served by  ${cashierName}\n`, {});
+    await printer.printText("God bless you\n", {});
+
+    // Feed paper before cutting.
+    await printer.printText("\n\n\n\n", {});
 
     try {
       await printer.cutPaper();
@@ -671,4 +689,6 @@ export const printerService = {
 
     console.log("Receipt printed successfully.");
   },
+
+
 };

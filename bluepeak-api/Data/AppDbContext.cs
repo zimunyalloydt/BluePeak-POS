@@ -61,6 +61,10 @@ modelBuilder.Entity<ProductRelationship>()
     })
     .IsUnique();
 
+    modelBuilder.Entity<User>()
+    .HasIndex(u => u.PasswordFingerprint)
+    .IsUnique();
+
 modelBuilder.Entity<ProductRelationship>()
     .HasOne(x => x.ParentProduct)
     .WithMany(x => x.ParentRelationships)

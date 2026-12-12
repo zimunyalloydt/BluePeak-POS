@@ -828,6 +828,11 @@ namespace bluepeak_api.Migrations
                     b.Property<int>("OrganisationId")
                         .HasColumnType("int");
 
+                    b.Property<string>("PasswordFingerprint")
+                        .IsRequired(false)
+                        .HasMaxLength(64)
+                        .HasColumnType("varchar(64)");
+
                     b.Property<string>("PasswordHash")
                         .IsRequired()
                         .HasColumnType("longtext");
@@ -847,6 +852,9 @@ namespace bluepeak_api.Migrations
                     b.HasKey("UserId");
 
                     b.HasIndex("OrganisationId");
+
+                    b.HasIndex("PasswordFingerprint")
+                        .IsUnique();
 
                     b.HasIndex("RoleId");
 
