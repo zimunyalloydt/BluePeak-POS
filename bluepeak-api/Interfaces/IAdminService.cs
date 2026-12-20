@@ -10,6 +10,11 @@ public interface IAdminService
     Task<List<UserListDto>> GetUsersAsync();
     Task<List<PermissionDto>> GetUserPermissionsAsync(int userId);
 
+    Task UpdateUserPasswordAsync(
+    int userId,
+    string newPassword);
+
+
 Task UpdateUserPermissionsAsync(
     int userId,
     List<int> permissionIds

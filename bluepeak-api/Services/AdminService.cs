@@ -18,6 +18,15 @@ public Task<DashboardDto> GetDashboardAsync()
     return _repository.GetSalesAsync();
 }
 
+public Task UpdateUserPasswordAsync(
+    int userId,
+    string newPassword)
+{
+    return _repository.UpdateUserPasswordAsync(
+        userId,
+        newPassword);
+}
+
 public Task<SaleDetailsDto?> GetSaleDetailsAsync(int saleId)
 {
     return _repository.GetSaleDetailsAsync(saleId);

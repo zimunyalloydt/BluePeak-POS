@@ -9,6 +9,9 @@ public interface IAdminRepository
     Task<SaleDetailsDto?> GetSaleDetailsAsync(int saleId);
     Task<List<UserListDto>> GetUsersAsync();
     Task CreateUserAsync(CreateUserDto dto);
+    Task UpdateUserPasswordAsync(
+    int userId,
+    string newPassword);
     
 
     Task<List<PermissionDto>> GetUserPermissionsAsync(int userId);

@@ -196,6 +196,38 @@ if (string.Equals(
         await _context.SaveChangesAsync();
     }
 
+public async Task UpdateUserPasswordAsync(
+    int userId,
+    string newPassword)
+{
+    if (string.IsNullOrWhiteSpace(newPassword))
+    {
+        throw new ArgumentException(
+            "Password cannot be empty.");
+    }
+
+    var user = await GetOrganisationUserAsync(userId);
+
+    var fingerprint =
+        _passwordService.GenerateFingerprint(newPassword);
+
+    var fingerprintExists = await _context.Users.AnyAsync(u =>
+        u.PasswordFingerprint == fingerprint &&
+        u.UserId != userId);
+
+    if (fingerprintExists)
+    {
+        throw new InvalidOperationException(
+            "This password is already assigned to another account.");
+    }
+
+    user.PasswordHash =
+        _passwordService.HashPassword(newPassword);
+
+    user.PasswordFingerprint = fingerprint;
+
+    await _context.SaveChangesAsync();
+}
     public async Task<List<PermissionDto>> GetUserPermissionsAsync(
         int userId)
     {

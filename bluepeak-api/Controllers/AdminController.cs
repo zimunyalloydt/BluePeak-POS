@@ -23,6 +23,21 @@ public class AdminController : ControllerBase
         return Ok(await _service.GetDashboardAsync());
     }
 
+    [HttpPut("users/{id}/password")]
+public async Task<IActionResult> UpdateUserPassword(
+    int id,
+    UpdateUserPasswordDto dto)
+{
+    await _service.UpdateUserPasswordAsync(
+        id,
+        dto.NewPassword);
+
+    return Ok(new
+    {
+        message = "User password updated successfully."
+    });
+}
+
     [HttpGet("sales")]
 public async Task<IActionResult> GetSales()
 {
