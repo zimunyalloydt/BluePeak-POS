@@ -10,13 +10,16 @@ public class AdminRepository : IAdminRepository
 {
     private readonly AppDbContext _context;
     private readonly IOrganisationContext _organisationContext;
+    private readonly IPasswordService _passwordService;
 
     public AdminRepository(
         AppDbContext context,
-        IOrganisationContext organisationContext)
+        IOrganisationContext organisationContext,
+        IPasswordService passwordService)
     {
         _context = context;
         _organisationContext = organisationContext;
+        _passwordService = passwordService;
     }
 
     private int CurrentOrganisationId =>
@@ -130,6 +133,15 @@ public class AdminRepository : IAdminRepository
     public async Task CreateUserAsync(CreateUserDto dto)
     {
         var organisationId = CurrentOrganisationId;
+        var fingerprint =
+    _passwordService.GenerateFingerprint(dto.Password);
+
+if (await _context.Users.AnyAsync(
+    u => u.PasswordFingerprint == fingerprint))
+{
+    throw new InvalidOperationException(
+        "This password is already assigned to another account.");
+}
 
         if (await _context.Users.AnyAsync(u =>
                 u.OrganisationId == organisationId &&
@@ -175,7 +187,8 @@ if (string.Equals(
             RoleId = dto.RoleId,
             OrganisationId = organisationId,
             IsActive = dto.IsActive,
-            PasswordHash = BCrypt.Net.BCrypt.HashPassword(dto.Password)
+            PasswordHash = BCrypt.Net.BCrypt.HashPassword(dto.Password),
+            PasswordFingerprint = fingerprint
         };
 
         _context.Users.Add(user);

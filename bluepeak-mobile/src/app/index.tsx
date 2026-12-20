@@ -14,26 +14,17 @@ import {
 import { router } from "expo-router";
 import { useAuth } from "../context/AuthContext";
 
-const DEFAULT_ORG_CODE = "COLDSTONE";
-
 export default function LoginScreen() {
     const { login } = useAuth();
 
-    const [organisationCode, setOrganisationCode] =
-        useState(DEFAULT_ORG_CODE);
-    const [username, setUsername] = useState("");
     const [password, setPassword] = useState("");
     const [loading, setLoading] = useState(false);
 
     const handleLogin = async () => {
-        if (
-            !organisationCode.trim() ||
-            !username.trim() ||
-            !password
-        ) {
+        if (!password) {
             Alert.alert(
                 "Login required",
-                "Please enter your organisation code, username and password."
+                "Please enter your password."
             );
             return;
         }
@@ -41,11 +32,7 @@ export default function LoginScreen() {
         try {
             setLoading(true);
 
-            const loggedInUser = await login(
-                organisationCode.trim().toUpperCase(),
-                username.trim(),
-                password
-            );
+            const loggedInUser = await login(password);
 
             const role = String(
                 loggedInUser.role ?? ""
@@ -101,7 +88,7 @@ export default function LoginScreen() {
                 )
             ) {
                 message =
-                    "Please enter your organisation code, username and password.";
+                    "Please enter your password.";
             }
 
             Alert.alert("Login failed", message);
@@ -144,45 +131,6 @@ export default function LoginScreen() {
                         <Text style={styles.caption}>
                             Sign in to your workspace
                         </Text>
-
-                        {/* ORG CODE — EXCLUDED FROM AUTOFILL */}
-                        <Text style={styles.label}>
-                            Organisation Code
-                        </Text>
-                        <TextInput
-                            value={organisationCode}
-                            onChangeText={setOrganisationCode}
-                            placeholder="Enter organisation code"
-                            placeholderTextColor="#4A5878"
-                            autoCapitalize="characters"
-                            autoCorrect={false}
-                            autoComplete="off"
-                            textContentType="none"
-                            importantForAutofill="no"
-                            style={styles.input}
-                            editable={!loading}
-                            returnKeyType="next"
-                        />
-                        <Text style={styles.helper}>
-                            Locked to this device · managed by
-                            your administrator
-                        </Text>
-
-                        {/* USERNAME — participates in autofill */}
-                        <Text style={styles.label}>Username</Text>
-                        <TextInput
-                            value={username}
-                            onChangeText={setUsername}
-                            placeholder="Enter your username"
-                            placeholderTextColor="#4A5878"
-                            autoCapitalize="none"
-                            autoCorrect={false}
-                            autoComplete="username"
-                            textContentType="username"
-                            style={styles.input}
-                            editable={!loading}
-                            returnKeyType="next"
-                        />
 
                         {/* PASSWORD — participates in autofill */}
                         <Text style={styles.label}>Password</Text>

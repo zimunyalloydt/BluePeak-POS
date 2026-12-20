@@ -26,58 +26,57 @@ public class AuthService : IAuthService
     }
 
     public async Task<LoginResponseDto?> LoginAsync(
-        LoginRequestDto request)
+    LoginRequestDto request)
+{
+    if (string.IsNullOrWhiteSpace(request.Password))
+        return null;
+
+    var fingerprint =
+        _passwordService.GenerateFingerprint(request.Password);
+
+    var user = await _userRepository
+        .GetByPasswordFingerprintAsync(fingerprint);
+
+    if (user == null)
+        return null;
+
+    if (!_passwordService.VerifyPassword(
+            request.Password,
+            user.PasswordHash))
     {
-        var organisationCode = request.OrganisationCode
-            .Trim()
-            .ToUpperInvariant();
-
-        var username = request.Username.Trim();
-
-        var user = await _userRepository.GetByUsernameAsync(
-            username,
-            organisationCode);
-
-        if (user == null)
-            return null;
-
-        if (!_passwordService.VerifyPassword(
-                request.Password,
-                user.PasswordHash))
-        {
-            return null;
-        }
-
-        if (!user.IsActive)
-            return null;
-
-        if (user.Organisation == null ||
-            !user.Organisation.IsActive)
-        {
-            return null;
-        }
-
-        var permissions =
-            await _userRepository.GetUserPermissionsAsync(user.UserId);
-
-        return new LoginResponseDto
-        {
-            UserId = user.UserId,
-            Username = user.Username,
-            FullName = $"{user.FirstName} {user.LastName}",
-            Role = user.Role?.RoleName ?? "",
-            Token = _tokenService.GenerateToken(user),
-            Expiry = DateTime.UtcNow.AddHours(12),
-            Permissions = permissions,
-OrganisationId = user.OrganisationId,
-OrganisationName = user.Organisation.Name,
-OrganisationCode = user.Organisation.OrganisationCode,
-OrganisationAddress = user.Organisation.Address,
-OrganisationPhoneNumber = user.Organisation.PhoneNumber,
-OrganisationEmail = user.Organisation.Email,
-OrganisationLogoUrl = user.Organisation.LogoUrl
-        };
+        return null;
     }
+
+    if (!user.IsActive)
+        return null;
+
+    if (user.Organisation == null ||
+        !user.Organisation.IsActive)
+    {
+        return null;
+    }
+
+    var permissions =
+        await _userRepository.GetUserPermissionsAsync(user.UserId);
+
+    return new LoginResponseDto
+    {
+        UserId = user.UserId,
+        Username = user.Username,
+        FullName = $"{user.FirstName} {user.LastName}",
+        Role = user.Role?.RoleName ?? "",
+        Token = _tokenService.GenerateToken(user),
+        Expiry = DateTime.UtcNow.AddHours(12),
+        Permissions = permissions,
+        OrganisationId = user.OrganisationId,
+        OrganisationName = user.Organisation.Name,
+        OrganisationCode = user.Organisation.OrganisationCode,
+        OrganisationAddress = user.Organisation.Address,
+        OrganisationPhoneNumber = user.Organisation.PhoneNumber,
+        OrganisationEmail = user.Organisation.Email,
+        OrganisationLogoUrl = user.Organisation.LogoUrl
+    };
+}
 
     public async Task<bool> RegisterAsync(RegisterUserDto request)
     {
@@ -94,6 +93,13 @@ OrganisationLogoUrl = user.Organisation.LogoUrl
         {
             return false;
         }
+var fingerprint =
+    _passwordService.GenerateFingerprint(request.Password);
+
+if (await _userRepository.PasswordFingerprintExistsAsync(fingerprint))
+{
+    return false;
+}
 
         var user = new User
         {
@@ -104,6 +110,7 @@ OrganisationLogoUrl = user.Organisation.LogoUrl
             Phone = request.Phone,
             RoleId = request.RoleId,
             OrganisationId = organisation.OrganisationId,
+            PasswordFingerprint = fingerprint,
             PasswordHash =
                 _passwordService.HashPassword(request.Password),
             IsActive = true
@@ -121,7 +128,8 @@ public async Task<OrganisationRegistrationResultDto>
     var organisationCode = request.OrganisationCode
         .Trim()
         .ToUpperInvariant();
-
+var adminFingerprint =
+    _passwordService.GenerateFingerprint(request.Password);
     var organisationName = request.OrganisationName.Trim();
     var username = request.Username.Trim();
     var adminEmail = request.AdminEmail.Trim();
@@ -184,6 +192,7 @@ public async Task<OrganisationRegistrationResultDto>
                 RoleId = adminRole.RoleId,
                 PasswordHash =
                     _passwordService.HashPassword(request.Password),
+                PasswordFingerprint = adminFingerprint,
                 IsActive = true,
                 CreatedAt = DateTime.UtcNow
             };
@@ -238,6 +247,15 @@ public async Task<OrganisationRegistrationResultDto>
                         "That organisation code is already registered."
                 };
             }
+            if (await _context.Users.AnyAsync(
+    u => u.PasswordFingerprint == adminFingerprint))
+{
+    return new OrganisationRegistrationResultDto
+    {
+        Success = false,
+        Message = "This password is already assigned to another account. Choose a different password."
+    };
+}
 
             throw;
         }

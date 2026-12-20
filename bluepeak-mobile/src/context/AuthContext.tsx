@@ -17,18 +17,13 @@ import {
 
 import { login as apiLogin } from "../services/authService";
 
-
 export type User = StoredAuthUser;
 
 type AuthContextType = {
     user: User | null;
     token: string | null;
     loading: boolean;
-    login: (
-        organisationCode: string,
-        username: string,
-        password: string
-    ) => Promise<User>;
+    login: (password: string) => Promise<User>;
     logout: () => Promise<void>;
 };
 
@@ -66,33 +61,15 @@ export function AuthProvider({
                 await clearAuth();
             }
         } catch (error) {
-            console.error(
-                "Failed to restore authenticated session:",
-                error
-            );
+            console.error("Failed to restore session:", error);
         } finally {
             setLoading(false);
         }
     };
 
-    const login = async (
-        organisationCode: string,
-        username: string,
-        password: string
-    ): Promise<User> => {
-        const normalisedCode =
-            organisationCode.trim().toUpperCase();
-
-        const normalisedUsername = username.trim();
-
-        if (
-            !normalisedCode ||
-            !normalisedUsername ||
-            !password
-        ) {
-            throw new Error(
-                "Organisation code, username and password are required."
-            );
+    const login = async (password: string): Promise<User> => {
+        if (!password) {
+            throw new Error("Password is required.");
         }
 
         let authenticatedUser: User;
@@ -100,11 +77,7 @@ export function AuthProvider({
         let online = false;
 
         try {
-            const result = await apiLogin(
-                normalisedUsername,
-                password,
-                normalisedCode
-            );
+            const result = await apiLogin(password);
 
             authenticatedUser = {
                 userId: result.userId,
@@ -116,28 +89,25 @@ export function AuthProvider({
                 organisationName: result.organisationName,
                 organisationCode: result.organisationCode,
                 organisationAddress: result.organisationAddress,
-organisationPhoneNumber: result.organisationPhoneNumber,
-organisationEmail: result.organisationEmail,
-organisationLogoUrl: result.organisationLogoUrl,
+                organisationPhoneNumber: result.organisationPhoneNumber,
+                organisationEmail: result.organisationEmail,
+                organisationLogoUrl: result.organisationLogoUrl,
             };
 
             authenticatedToken = result.token;
             online = true;
+
         } catch (error: any) {
-            // Never use offline login to bypass a server rejection.
+            // Never fall back to offline authentication after server rejection.
             if (error?.response) {
                 throw error;
             }
 
-            const offlineUser = await verifyOfflineLogin(
-                normalisedCode,
-                normalisedUsername,
-                password
-            );
+            const offlineUser = await verifyOfflineLogin(password);
 
             if (!offlineUser) {
                 throw new Error(
-                    "You are offline, and no matching offline account was found for this organisation."
+                    "You are offline, and no matching offline account was found on this device."
                 );
             }
 
@@ -147,8 +117,7 @@ organisationLogoUrl: result.organisationLogoUrl,
         if (
             !Number.isInteger(authenticatedUser.organisationId) ||
             authenticatedUser.organisationId < 1 ||
-            authenticatedUser.organisationCode.trim().toUpperCase() !==
-                normalisedCode
+            !authenticatedUser.organisationCode
         ) {
             throw new Error(
                 "The authenticated account's organisation details are invalid."
@@ -156,23 +125,20 @@ organisationLogoUrl: result.organisationLogoUrl,
         }
 
         if (online && authenticatedToken) {
-            await saveAuth(
-                authenticatedToken,
-                authenticatedUser
-            );
+            await saveAuth(authenticatedToken, authenticatedUser);
 
-            await saveOfflineAuth(
-                normalisedUsername,
-                password,
-                authenticatedUser
-            );
+            try {
+                await saveOfflineAuth(
+                    authenticatedUser.username,
+                    password,
+                    authenticatedUser
+                );
+            } catch (error) {
+                console.error("Failed to cache offline credentials:", error);
+            }
 
             setToken(authenticatedToken);
         } else {
-            /*
-             * Offline login has no valid server token.
-             * Never retain a token from a previous session.
-             */
             await clearAuth();
             setToken(null);
         }
@@ -211,9 +177,7 @@ export function useAuth() {
     const context = useContext(AuthContext);
 
     if (!context) {
-        throw new Error(
-            "useAuth must be used inside AuthProvider"
-        );
+        throw new Error("useAuth must be used inside AuthProvider");
     }
 
     return context;

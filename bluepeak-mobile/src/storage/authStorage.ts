@@ -133,64 +133,61 @@ export async function saveOfflineAuth(
  * a user into another organisation.
  */
 export async function verifyOfflineLogin(
-    organisationCode: string,
-    username: string,
     password: string
 ): Promise<StoredAuthUser | null> {
-    const normalisedCode = organisationCode.trim().toUpperCase();
-    const normalisedUsername = username.trim();
-
     try {
-        const storedV2 = await SecureStore.getItemAsync(OFFLINE_AUTH_V2_KEY);
+        const storedV2 = await SecureStore.getItemAsync(
+            OFFLINE_AUTH_V2_KEY
+        );
+
+        const matches: StoredAuthUser[] = [];
 
         if (storedV2) {
-            const accounts = JSON.parse(storedV2) as Record<string, StoredOfflineAuth>;
+            const accounts = JSON.parse(
+                storedV2
+            ) as Record<string, StoredOfflineAuth>;
 
-            const key = getOfflineAccountKey(
-                normalisedCode,
-                normalisedUsername
-            );
-
-            const offlineAuth = accounts[key];
-
-            if (offlineAuth) {
+            for (const offlineAuth of Object.values(accounts)) {
                 const passwordHash = await hashPassword(
                     password,
                     offlineAuth.salt
                 );
 
-                if (passwordHash !== offlineAuth.passwordHash) {
-                    return null;
+                if (passwordHash === offlineAuth.passwordHash) {
+                    matches.push(offlineAuth.user);
                 }
-
-                return offlineAuth.user;
             }
         }
 
-        /*
-         * Backward compatibility for the previous single-account
-         * offline cache. It can only be used for COLDSTONE.
-         */
-        if (normalisedCode !== "COLDSTONE") {
+        // Reject ambiguous passwords across different cached accounts.
+        if (matches.length > 1) {
+            console.error(
+                "Offline login rejected: multiple accounts matched."
+            );
             return null;
         }
 
-        const legacyStored = await SecureStore.getItemAsync(OFFLINE_AUTH_KEY);
+        if (matches.length === 1) {
+            return matches[0];
+        }
+
+        // Backward compatibility with the previous single-account cache.
+        const legacyStored = await SecureStore.getItemAsync(
+            OFFLINE_AUTH_KEY
+        );
 
         if (!legacyStored) {
             return null;
         }
 
-        const legacy = JSON.parse(legacyStored) as LegacyOfflineAuth;
+        const legacy = JSON.parse(
+            legacyStored
+        ) as LegacyOfflineAuth;
 
-        if (
-            legacy.username.trim().toLowerCase() !==
-            normalisedUsername.toLowerCase()
-        ) {
-            return null;
-        }
-
-        const legacyHash = await hashPassword(password, legacy.salt);
+        const legacyHash = await hashPassword(
+            password,
+            legacy.salt
+        );
 
         if (legacyHash !== legacy.passwordHash) {
             return null;
@@ -207,14 +204,14 @@ export async function verifyOfflineLogin(
             organisationCode: "COLDSTONE",
         };
 
-        // Migrate the verified legacy credentials to the new format.
         await saveOfflineAuth(
-            normalisedUsername,
+            legacyUser.username,
             password,
             legacyUser
         );
 
         return legacyUser;
+
     } catch (error) {
         console.error("Failed to verify offline login:", error);
         return null;
