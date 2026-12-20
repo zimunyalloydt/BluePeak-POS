@@ -302,12 +302,6 @@ public async Task<ProductDto?> AddStockAsync(
 {
     await EnsureManageProductsPermissionAsync();
 
-    if (dto.Quantity <= 0)
-    {
-        throw new ArgumentException(
-            "Quantity must be greater than zero.");
-    }
-
     var product = await _repository.GetByProductIdAsync(
         productId,
         CurrentOrganisationId);
@@ -315,21 +309,85 @@ public async Task<ProductDto?> AddStockAsync(
     if (product == null)
         return null;
 
+    if (dto.Quantity < 0)
+    {
+        throw new ArgumentException(
+            "Quantity cannot be negative.");
+    }
+
+    if (dto.LooseUnits < 0)
+    {
+        throw new ArgumentException(
+            "Loose units cannot be negative.");
+    }
+
+    int quantityToAdd;
+
+    if (product.StockType == "Pack")
+    {
+        if (product.UnitsPerPack <= 0)
+        {
+            throw new ArgumentException(
+                "Invalid units per pack configuration.");
+        }
+
+        if (dto.LooseUnits >= product.UnitsPerPack)
+        {
+            throw new ArgumentException(
+                $"Loose units must be less than {product.UnitsPerPack}.");
+        }
+
+        if (dto.Quantity == 0 && dto.LooseUnits == 0)
+        {
+            throw new ArgumentException(
+                "Enter at least one pack or loose unit.");
+        }
+
+        quantityToAdd = checked(
+            (dto.Quantity * product.UnitsPerPack) +
+            dto.LooseUnits);
+    }
+    else if (product.StockType == "SingleUnit")
+    {
+        if (dto.Quantity <= 0)
+        {
+            throw new ArgumentException(
+                "Quantity must be greater than zero.");
+        }
+
+        if (dto.LooseUnits != 0)
+        {
+            throw new ArgumentException(
+                "Loose units are only applicable to pack products.");
+        }
+
+        quantityToAdd = dto.Quantity;
+    }
+    else
+    {
+        throw new ArgumentException(
+            "Unsupported product stock configuration.");
+    }
+
     int userId = GetCurrentUserId();
 
     int stockBefore = product.QuantityInStock;
 
     int stockAfter = checked(
-        stockBefore + dto.Quantity);
+        stockBefore + quantityToAdd);
 
     product.QuantityInStock = stockAfter;
+
+    string stockDescription = product.StockType == "Pack"
+        ? $"Received {dto.Quantity} pack(s) and {dto.LooseUnits} loose unit(s)."
+        : $"Received {dto.Quantity} individual unit(s).";
 
     var movement = new StockMovement
     {
         OrganisationId = CurrentOrganisationId,
         ProductId = product.ProductId,
 
-        QuantityChange = dto.Quantity,
+        QuantityChange = quantityToAdd,
 
         StockBefore = stockBefore,
         StockAfter = stockAfter,
@@ -339,8 +397,8 @@ public async Task<ProductDto?> AddStockAsync(
         Reference = "ManualAdjustment",
 
         Notes = string.IsNullOrWhiteSpace(dto.Reason)
-            ? "Stock received"
-            : dto.Reason.Trim(),
+            ? stockDescription
+            : $"{stockDescription} Reason: {dto.Reason.Trim()}",
 
         PerformedByUserId = userId,
 

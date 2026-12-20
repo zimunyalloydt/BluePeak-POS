@@ -184,11 +184,16 @@ export async function getProduct(productId: number): Promise<Product> {
 export async function addStock(
   productId: number,
   quantity: number,
-  reason?: string
+  reason?: string,
+  looseUnits: number = 0
 ): Promise<Product> {
   const response = await api.post<Product>(
     `/Product/${productId}/stock/add`,
-    { quantity, reason }
+    {
+      quantity,
+      looseUnits,
+      reason,
+    }
   );
 
   return normaliseProducts([response.data])[0];

@@ -17,11 +17,9 @@ import { useLocalSearchParams, useRouter } from "expo-router";
 import * as ImagePicker from "expo-image-picker";
 
 import api from "../../../services/api";
-import { getProduct,addStock,removeStock,Product, } from "../../../services/productService";
+import { getProduct, addStock, removeStock, Product } from "../../../services/productService";
 
 import { API_SERVER } from "../../../config/api";
-
-
 
 export default function AdminProductDetails() {
     const router = useRouter();
@@ -30,14 +28,12 @@ export default function AdminProductDetails() {
     const [product, setProduct] = useState<Product | null>(null);
     const [loading, setLoading] = useState(true);
     const [saving, setSaving] = useState(false);
-const [stockAdjusting, setStockAdjusting] =
-    useState(false);
+    const [stockAdjusting, setStockAdjusting] = useState(false);
 
-const [stockQuantity, setStockQuantity] =
-    useState("");
+    const [stockQuantity, setStockQuantity] = useState("");
+    const [stockLooseUnits, setStockLooseUnits] = useState("");
+    const [stockReason, setStockReason] = useState("");
 
-const [stockReason, setStockReason] =
-    useState("");
     const [productName, setProductName] = useState("");
     const [barcode, setBarcode] = useState("");
     const [sellingPrice, setSellingPrice] = useState("");
@@ -58,22 +54,13 @@ const [stockReason, setStockReason] =
             setProductName(data.productName ?? "");
             setBarcode(data.barcode ?? "");
             setSellingPrice(String(data.sellingPrice ?? 0));
-            setCostPrice(
-    data.costPrice == null
-        ? ""
-        : String(data.costPrice)
-);
-            setQuantityInStock(
-                String(data.quantityInStock ?? 0)
-            );
+            setCostPrice(data.costPrice == null ? "" : String(data.costPrice));
+            setQuantityInStock(String(data.quantityInStock ?? 0));
             setIsActive(data.isActive ?? true);
         } catch (error) {
             console.error("Failed to load product:", error);
 
-            Alert.alert(
-                "Error",
-                "Failed to load product."
-            );
+            Alert.alert("Error", "Failed to load product.");
         } finally {
             setLoading(false);
         }
@@ -101,8 +88,7 @@ const [stockReason, setStockReason] =
 
     const pickImage = async () => {
         try {
-            const permission =
-                await ImagePicker.requestMediaLibraryPermissionsAsync();
+            const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
 
             if (!permission.granted) {
                 Alert.alert(
@@ -112,229 +98,201 @@ const [stockReason, setStockReason] =
                 return;
             }
 
-            const result =
-                await ImagePicker.launchImageLibraryAsync({
-                    mediaTypes: ["images"],
-                    allowsEditing: true,
-                    aspect: [1, 1],
-                    quality: 0.8,
-                });
+            const result = await ImagePicker.launchImageLibraryAsync({
+                mediaTypes: ["images"],
+                allowsEditing: true,
+                aspect: [1, 1],
+                quality: 0.8,
+            });
 
-            if (
-                !result.canceled &&
-                result.assets &&
-                result.assets.length > 0
-            ) {
+            if (!result.canceled && result.assets && result.assets.length > 0) {
                 setSelectedImage(result.assets[0]);
             }
         } catch (error) {
-            console.error(
-                "Image picker error:",
-                error
-            );
+            console.error("Image picker error:", error);
 
-            Alert.alert(
-                "Error",
-                "Could not select image."
-            );
+            Alert.alert("Error", "Could not select image.");
         }
     };
 
     const handleAddStock = async () => {
-    if (!product) return;
+        if (!product) return;
 
-    const quantity = Number(stockQuantity);
+        const quantity = Number(stockQuantity);
+        const looseUnits = Number(stockLooseUnits || 0);
 
-    if (
-        !Number.isInteger(quantity) ||
-        quantity <= 0
-    ) {
-        Alert.alert(
-            "Invalid Quantity",
-            "Enter a whole number greater than zero."
-        );
-        return;
-    }
+        if (!Number.isInteger(quantity) || quantity < 0) {
+            Alert.alert("Invalid Quantity", "Enter a valid whole number.");
+            return;
+        }
 
-    try {
-        setStockAdjusting(true);
+        if (!Number.isInteger(looseUnits) || looseUnits < 0) {
+            Alert.alert("Invalid Loose Units", "Enter a valid number of loose units.");
+            return;
+        }
 
-        const updated = await addStock(
-            product.productId,
-            quantity,
-            stockReason.trim() || undefined
-        );
+        if (product.stockType === "Pack") {
+            if (product.unitsPerPack <= 0) {
+                Alert.alert(
+                    "Invalid Product Configuration",
+                    "This product has an invalid pack configuration."
+                );
+                return;
+            }
 
-        setProduct(updated);
+            if (quantity === 0 && looseUnits === 0) {
+                Alert.alert(
+                    "Invalid Quantity",
+                    "Enter packs or loose units to receive."
+                );
+                return;
+            }
 
-        setQuantityInStock(
-            String(updated.quantityInStock ?? 0)
-        );
+            if (looseUnits >= product.unitsPerPack) {
+                Alert.alert(
+                    "Invalid Loose Units",
+                    `Loose units must be less than ${product.unitsPerPack}.`
+                );
+                return;
+            }
+        } else {
+            if (quantity <= 0 || looseUnits !== 0) {
+                Alert.alert(
+                    "Invalid Quantity",
+                    "Enter a whole number of individual units."
+                );
+                return;
+            }
+        }
 
-        setStockQuantity("");
-        setStockReason("");
+        const totalUnits =
+            product.stockType === "Pack"
+                ? quantity * product.unitsPerPack + looseUnits
+                : quantity;
 
-        Alert.alert(
-            "Stock Added",
-            `${quantity} unit(s) added successfully.\n\n` +
-            `New stock: ${
-                updated.quantityInStock ?? 0
-            }`
-        );
-    } catch (error: any) {
-        console.error(
-            "Add stock failed:",
-            error?.response?.data || error
-        );
+        try {
+            setStockAdjusting(true);
 
-        const message =
-            error?.response?.data?.message ||
-            "Failed to add stock.";
+            const updated = await addStock(
+                product.productId,
+                quantity,
+                stockReason.trim() || undefined,
+                looseUnits
+            );
 
-        Alert.alert(
-            "Stock Adjustment Failed",
-            String(message)
-        );
-    } finally {
-        setStockAdjusting(false);
-    }
-};
+            setProduct(updated);
+            setQuantityInStock(String(updated.quantityInStock ?? 0));
 
-const handleRemoveStock = async () => {
-    if (!product) return;
+            setStockQuantity("");
+            setStockLooseUnits("");
+            setStockReason("");
 
-    const quantity = Number(stockQuantity);
+            Alert.alert(
+                "Stock Added",
+                `${totalUnits} individual unit(s) added successfully.\n\n` +
+                    `New stock: ${updated.quantityInStock ?? 0}`
+            );
+        } catch (error: any) {
+            console.error("Add stock failed:", error?.response?.data || error);
 
-    if (
-        !Number.isInteger(quantity) ||
-        quantity <= 0
-    ) {
-        Alert.alert(
-            "Invalid Quantity",
-            "Enter a whole number greater than zero."
-        );
-        return;
-    }
+            const message =
+                error?.response?.data?.message || "Failed to add stock.";
 
-    const currentStock =
-        product.quantityInStock ?? 0;
+            Alert.alert("Stock Adjustment Failed", String(message));
+        } finally {
+            setStockAdjusting(false);
+        }
+    };
 
-    if (quantity > currentStock) {
-        Alert.alert(
-            "Insufficient Stock",
-            `Only ${currentStock} unit(s) are currently in stock.`
-        );
-        return;
-    }
+    const handleRemoveStock = async () => {
+        if (!product) return;
 
-    try {
-        setStockAdjusting(true);
+        const quantity = Number(stockQuantity);
 
-        const updated = await removeStock(
-            product.productId,
-            quantity,
-            stockReason.trim() || undefined
-        );
+        if (!Number.isInteger(quantity) || quantity <= 0) {
+            Alert.alert(
+                "Invalid Quantity",
+                "Enter a whole number greater than zero."
+            );
+            return;
+        }
 
-        setProduct(updated);
+        const currentStock = product.quantityInStock ?? 0;
 
-        setQuantityInStock(
-            String(updated.quantityInStock ?? 0)
-        );
+        if (quantity > currentStock) {
+            Alert.alert(
+                "Insufficient Stock",
+                `Only ${currentStock} unit(s) are currently in stock.`
+            );
+            return;
+        }
 
-        setStockQuantity("");
-        setStockReason("");
+        try {
+            setStockAdjusting(true);
 
-        Alert.alert(
-            "Stock Removed",
-            `${quantity} unit(s) removed successfully.\n\n` +
-            `Remaining stock: ${
-                updated.quantityInStock ?? 0
-            }`
-        );
-    } catch (error: any) {
-        console.error(
-            "Remove stock failed:",
-            error?.response?.data || error
-        );
+            const updated = await removeStock(
+                product.productId,
+                quantity,
+                stockReason.trim() || undefined
+            );
 
-        const message =
-            error?.response?.data?.message ||
-            "Failed to remove stock.";
+            setProduct(updated);
+            setQuantityInStock(String(updated.quantityInStock ?? 0));
 
-        Alert.alert(
-            "Stock Adjustment Failed",
-            String(message)
-        );
-    } finally {
-        setStockAdjusting(false);
-    }
-};
+            setStockQuantity("");
+            setStockLooseUnits("");
+            setStockReason("");
+
+            Alert.alert(
+                "Stock Removed",
+                `${quantity} unit(s) removed successfully.\n\n` +
+                    `Remaining stock: ${updated.quantityInStock ?? 0}`
+            );
+        } catch (error: any) {
+            console.error("Remove stock failed:", error?.response?.data || error);
+
+            const message =
+                error?.response?.data?.message || "Failed to remove stock.";
+
+            Alert.alert("Stock Adjustment Failed", String(message));
+        } finally {
+            setStockAdjusting(false);
+        }
+    };
+
     const saveProduct = async () => {
         if (!product) {
             return;
         }
 
         if (!productName.trim()) {
-            Alert.alert(
-                "Validation",
-                "Product name is required."
-            );
+            Alert.alert("Validation", "Product name is required.");
             return;
         }
 
         const selling = Number(sellingPrice);
         const cost = Number(costPrice);
-     
 
         if (Number.isNaN(selling) || selling < 0) {
-            Alert.alert(
-                "Validation",
-                "Enter a valid selling price."
-            );
+            Alert.alert("Validation", "Enter a valid selling price.");
             return;
         }
 
         if (Number.isNaN(cost) || cost < 0) {
-            Alert.alert(
-                "Validation",
-                "Enter a valid cost price."
-            );
+            Alert.alert("Validation", "Enter a valid cost price.");
             return;
         }
-
 
         try {
             setSaving(true);
 
             const formData = new FormData();
 
-            formData.append(
-                "ProductName",
-                productName.trim()
-            );
-
-            formData.append(
-                "Barcode",
-                barcode.trim()
-            );
-
-            formData.append(
-                "SellingPrice",
-                String(selling)
-            );
-
-            formData.append(
-                "CostPrice",
-                String(cost)
-            );
-
-           
-
-            formData.append(
-                "IsActive",
-                String(isActive)
-            );
+            formData.append("ProductName", productName.trim());
+            formData.append("Barcode", barcode.trim());
+            formData.append("SellingPrice", String(selling));
+            formData.append("CostPrice", String(cost));
+            formData.append("IsActive", String(isActive));
 
             if (selectedImage?.uri) {
                 const uri = selectedImage.uri;
@@ -343,8 +301,7 @@ const handleRemoveStock = async () => {
                     uri.split("/").pop() ||
                     `product-${product.productId}.jpg`;
 
-                const extension =
-                    fileName.split(".").pop()?.toLowerCase();
+                const extension = fileName.split(".").pop()?.toLowerCase();
 
                 let mimeType = "image/jpeg";
 
@@ -361,36 +318,23 @@ const handleRemoveStock = async () => {
                 } as any);
             }
 
-            await api.put(
-                `/Product/${product.productId}`,
-                formData,
-                {
-                    headers: {
-                        "Content-Type":
-                            "multipart/form-data",
-                    },
-                }
-            );
+            await api.put(`/Product/${product.productId}`, formData, {
+                headers: {
+                    "Content-Type": "multipart/form-data",
+                },
+            });
 
-            Alert.alert(
-                "Success",
-                "Product updated successfully.",
-                [
-                    {
-                        text: "OK",
-                        onPress: () => router.back(),
-                    },
-                ]
-            );
+            Alert.alert("Success", "Product updated successfully.", [
+                {
+                    text: "OK",
+                    onPress: () => router.back(),
+                },
+            ]);
         } catch (error: any) {
-            console.error(
-                "Failed to update product:",
-                error?.response?.data || error
-            );
+            console.error("Failed to update product:", error?.response?.data || error);
 
             const message =
-                error?.response?.data ||
-                "Failed to update product.";
+                error?.response?.data || "Failed to update product.";
 
             Alert.alert(
                 "Update Failed",
@@ -421,32 +365,18 @@ const handleRemoveStock = async () => {
                     style: "destructive",
                     onPress: async () => {
                         try {
-                            await api.delete(
-                                `/Product/${product.productId}`
-                            );
+                            await api.delete(`/Product/${product.productId}`);
 
-                            Alert.alert(
-                                "Deleted",
-                                "Product deleted successfully.",
-                                [
-                                    {
-                                        text: "OK",
-                                        onPress: () =>
-                                            router.back(),
-                                    },
-                                ]
-                            );
+                            Alert.alert("Deleted", "Product deleted successfully.", [
+                                {
+                                    text: "OK",
+                                    onPress: () => router.back(),
+                                },
+                            ]);
                         } catch (error: any) {
-                            console.error(
-                                "Delete failed:",
-                                error?.response?.data ||
-                                    error
-                            );
+                            console.error("Delete failed:", error?.response?.data || error);
 
-                            Alert.alert(
-                                "Error",
-                                "Failed to delete product."
-                            );
+                            Alert.alert("Error", "Failed to delete product.");
                         }
                     },
                 },
@@ -458,9 +388,7 @@ const handleRemoveStock = async () => {
         return (
             <View style={styles.center}>
                 <ActivityIndicator size="large" />
-                <Text style={styles.loadingText}>
-                    Loading product...
-                </Text>
+                <Text style={styles.loadingText}>Loading product...</Text>
             </View>
         );
     }
@@ -468,17 +396,10 @@ const handleRemoveStock = async () => {
     if (!product) {
         return (
             <View style={styles.center}>
-                <Text style={styles.errorText}>
-                    Product not found.
-                </Text>
+                <Text style={styles.errorText}>Product not found.</Text>
 
-                <Pressable
-                    style={styles.backButton}
-                    onPress={() => router.back()}
-                >
-                    <Text style={styles.backButtonText}>
-                        Go Back
-                    </Text>
+                <Pressable style={styles.backButton} onPress={() => router.back()}>
+                    <Text style={styles.backButtonText}>Go Back</Text>
                 </Pressable>
             </View>
         );
@@ -486,101 +407,55 @@ const handleRemoveStock = async () => {
 
     const imageUrl = getImageUrl();
 
-    const profit =
-        Number(sellingPrice || 0) -
-        Number(costPrice || 0);
+    const profit = Number(sellingPrice || 0) - Number(costPrice || 0);
 
     return (
         <KeyboardAvoidingView
             style={styles.container}
-            behavior={
-                Platform.OS === "ios"
-                    ? "padding"
-                    : undefined
-            }
+            behavior={Platform.OS === "ios" ? "padding" : undefined}
         >
             <ScrollView
-                contentContainerStyle={
-                    styles.scrollContent
-                }
+                contentContainerStyle={styles.scrollContent}
                 keyboardShouldPersistTaps="handled"
             >
                 <View style={styles.header}>
-                    <Pressable
-                        onPress={() => router.back()}
-                    >
-                        <Text style={styles.backText}>
-                            ← Back
-                        </Text>
+                    <Pressable onPress={() => router.back()}>
+                        <Text style={styles.backText}>← Back</Text>
                     </Pressable>
 
-                    <Text style={styles.title}>
-                        Product Details
-                    </Text>
+                    <Text style={styles.title}>Product Details</Text>
 
                     <View style={{ width: 50 }} />
                 </View>
 
                 <View style={styles.imageSection}>
                     {imageUrl ? (
-                        <Image
-                            source={{ uri: imageUrl }}
-                            style={styles.productImage}
-                        />
+                        <Image source={{ uri: imageUrl }} style={styles.productImage} />
                     ) : (
-                        <View
-                            style={
-                                styles.imagePlaceholder
-                            }
-                        >
-                            <Text
-                                style={
-                                    styles.placeholderText
-                                }
-                            >
-                                No Image
-                            </Text>
+                        <View style={styles.imagePlaceholder}>
+                            <Text style={styles.placeholderText}>No Image</Text>
                         </View>
                     )}
 
-                    <Pressable
-                        style={styles.changeImageButton}
-                        onPress={pickImage}
-                    >
-                        <Text
-                            style={
-                                styles.changeImageText
-                            }
-                        >
-                            {selectedImage
-                                ? "Change Image"
-                                : "Choose Image"}
+                    <Pressable style={styles.changeImageButton} onPress={pickImage}>
+                        <Text style={styles.changeImageText}>
+                            {selectedImage ? "Change Image" : "Choose Image"}
                         </Text>
                     </Pressable>
                 </View>
 
                 <View style={styles.card}>
-                    <Text style={styles.sectionTitle}>
-                        Product Information
-                    </Text>
+                    <Text style={styles.sectionTitle}>Product Information</Text>
 
-                    <Text style={styles.label}>
-                        Product Code
-                    </Text>
+                    <Text style={styles.label}>Product Code</Text>
 
                     <View style={styles.readOnlyField}>
-                        <Text
-                            style={
-                                styles.readOnlyText
-                            }
-                        >
+                        <Text style={styles.readOnlyText}>
                             {product.productCode}
                         </Text>
                     </View>
 
-                    <Text style={styles.label}>
-                        Product Name
-                    </Text>
+                    <Text style={styles.label}>Product Name</Text>
 
                     <TextInput
                         style={styles.input}
@@ -589,9 +464,7 @@ const handleRemoveStock = async () => {
                         placeholder="Product name"
                     />
 
-                    <Text style={styles.label}>
-                        Barcode
-                    </Text>
+                    <Text style={styles.label}>Barcode</Text>
 
                     <TextInput
                         style={styles.input}
@@ -602,13 +475,9 @@ const handleRemoveStock = async () => {
                 </View>
 
                 <View style={styles.card}>
-                    <Text style={styles.sectionTitle}>
-                        Pricing
-                    </Text>
+                    <Text style={styles.sectionTitle}>Pricing</Text>
 
-                    <Text style={styles.label}>
-                        Selling Price
-                    </Text>
+                    <Text style={styles.label}>Selling Price</Text>
 
                     <TextInput
                         style={styles.input}
@@ -618,9 +487,7 @@ const handleRemoveStock = async () => {
                         keyboardType="decimal-pad"
                     />
 
-                    <Text style={styles.label}>
-                        Cost Price
-                    </Text>
+                    <Text style={styles.label}>Cost Price</Text>
 
                     <TextInput
                         style={styles.input}
@@ -631,9 +498,7 @@ const handleRemoveStock = async () => {
                     />
 
                     <View style={styles.profitBox}>
-                        <Text style={styles.profitLabel}>
-                            Profit per item
-                        </Text>
+                        <Text style={styles.profitLabel}>Profit per item</Text>
 
                         <Text style={styles.profitValue}>
                             ${profit.toFixed(2)}
@@ -642,157 +507,145 @@ const handleRemoveStock = async () => {
                 </View>
 
                 <View style={styles.card}>
-                    <Text style={styles.sectionTitle}>
-                        Inventory
+                    <Text style={styles.sectionTitle}>Inventory</Text>
+
+                    <View style={styles.stockDisplay}>
+                        <Text style={styles.stockDisplayLabel}>Current Stock</Text>
+
+                        <Text
+                            style={[
+                                styles.stockDisplayValue,
+                                (product.quantityInStock ?? 0) === 0 &&
+                                    styles.stockOutValue,
+                            ]}
+                        >
+                            {product.quantityInStock ?? 0}
+                        </Text>
+
+                        <Text
+                            style={[
+                                styles.stockStatus,
+                                (product.quantityInStock ?? 0) === 0 &&
+                                    styles.stockOutStatus,
+                            ]}
+                        >
+                            {(product.quantityInStock ?? 0) === 0
+                                ? "OUT OF STOCK"
+                                : "IN STOCK"}
+                        </Text>
+                    </View>
+
+                    <Text style={styles.label}>
+                        {product.stockType === "Pack"
+                            ? "Number of Packs Received"
+                            : "Individual Units Received"}
                     </Text>
 
-                   <View style={styles.stockDisplay}>
-    <Text style={styles.stockDisplayLabel}>
-        Current Stock
-    </Text>
+                    <TextInput
+                        style={styles.input}
+                        value={stockQuantity}
+                        onChangeText={setStockQuantity}
+                        placeholder={
+                            product.stockType === "Pack"
+                                ? "Enter number of packs"
+                                : "Enter number of units"
+                        }
+                        keyboardType="number-pad"
+                        editable={!stockAdjusting}
+                    />
 
-    <Text
-        style={[
-            styles.stockDisplayValue,
-            (product.quantityInStock ?? 0) === 0 &&
-                styles.stockOutValue,
-        ]}
-    >
-        {product.quantityInStock ?? 0}
-    </Text>
+                    {product.stockType === "Pack" && (
+                        <>
+                            <Text style={styles.label}>
+                                Additional Loose Units
+                            </Text>
 
-    <Text
-        style={[
-            styles.stockStatus,
-            (product.quantityInStock ?? 0) === 0 &&
-                styles.stockOutStatus,
-        ]}
-    >
-        {(product.quantityInStock ?? 0) === 0
-            ? "OUT OF STOCK"
-            : "IN STOCK"}
-    </Text>
-</View>
+                            <TextInput
+                                style={styles.input}
+                                value={stockLooseUnits}
+                                onChangeText={setStockLooseUnits}
+                                placeholder={`0 to ${product.unitsPerPack - 1} loose units`}
+                                keyboardType="number-pad"
+                                editable={!stockAdjusting}
+                            />
 
-<Text style={styles.label}>
-    Adjustment Quantity
-</Text>
+                            <Text
+                                style={{
+                                    color: "#64748b",
+                                    fontSize: 12,
+                                    marginTop: 4,
+                                    marginBottom: 12,
+                                }}
+                            >
+                                1 pack = {product.unitsPerPack} individual units.
+                            </Text>
+                        </>
+                    )}
 
-<TextInput
-    style={styles.input}
-    value={stockQuantity}
-    onChangeText={setStockQuantity}
-    placeholder="Enter quantity"
-    keyboardType="number-pad"
-    editable={!stockAdjusting}
-/>
+                    <Text style={styles.label}>Reason</Text>
 
-<Text style={styles.label}>
-    Reason
-</Text>
+                    <TextInput
+                        style={[styles.input, styles.reasonInput]}
+                        value={stockReason}
+                        onChangeText={setStockReason}
+                        placeholder="e.g. New delivery, supplier restock"
+                        multiline
+                        editable={!stockAdjusting}
+                    />
 
-<TextInput
-    style={[
-        styles.input,
-        styles.reasonInput,
-    ]}
-    value={stockReason}
-    onChangeText={setStockReason}
-    placeholder="e.g. New delivery, damaged goods"
-    multiline
-    editable={!stockAdjusting}
-/>
+                    <View style={styles.stockActions}>
+                        <Pressable
+                            style={[
+                                styles.addStockButton,
+                                stockAdjusting && styles.disabledButton,
+                            ]}
+                            onPress={handleAddStock}
+                            disabled={stockAdjusting}
+                        >
+                            <Text style={styles.stockButtonText}>+ Add Stock</Text>
+                        </Pressable>
 
-<View style={styles.stockActions}>
-    <Pressable
-        style={[
-            styles.addStockButton,
-            stockAdjusting &&
-                styles.disabledButton,
-        ]}
-        onPress={handleAddStock}
-        disabled={stockAdjusting}
-    >
-        <Text style={styles.stockButtonText}>
-            + Add Stock
-        </Text>
-    </Pressable>
-
-    <Pressable
-        style={[
-            styles.removeStockButton,
-            stockAdjusting &&
-                styles.disabledButton,
-        ]}
-        onPress={handleRemoveStock}
-        disabled={stockAdjusting}
-    >
-        <Text style={styles.removeStockButtonText}>
-            − Remove Stock
-        </Text>
-    </Pressable>
-</View>
+                        <Pressable
+                            style={[
+                                styles.removeStockButton,
+                                stockAdjusting && styles.disabledButton,
+                            ]}
+                            onPress={handleRemoveStock}
+                            disabled={stockAdjusting}
+                        >
+                            <Text style={styles.removeStockButtonText}>
+                                − Remove Stock
+                            </Text>
+                        </Pressable>
+                    </View>
 
                     <View style={styles.statusRow}>
                         <View>
-                            <Text
-                                style={
-                                    styles.statusTitle
-                                }
-                            >
-                                Product Active
-                            </Text>
+                            <Text style={styles.statusTitle}>Product Active</Text>
 
-                            <Text
-                                style={
-                                    styles.statusDescription
-                                }
-                            >
-                                Inactive products cannot
-                                be sold.
+                            <Text style={styles.statusDescription}>
+                                Inactive products cannot be sold.
                             </Text>
                         </View>
 
-                        <Switch
-                            value={isActive}
-                            onValueChange={setIsActive}
-                        />
+                        <Switch value={isActive} onValueChange={setIsActive} />
                     </View>
                 </View>
 
                 <Pressable
-                    style={[
-                        styles.saveButton,
-                        saving &&
-                            styles.disabledButton,
-                    ]}
+                    style={[styles.saveButton, saving && styles.disabledButton]}
                     onPress={saveProduct}
                     disabled={saving}
                 >
                     {saving ? (
                         <ActivityIndicator color="#fff" />
                     ) : (
-                        <Text
-                            style={
-                                styles.saveButtonText
-                            }
-                        >
-                            Save Changes
-                        </Text>
+                        <Text style={styles.saveButtonText}>Save Changes</Text>
                     )}
                 </Pressable>
 
-                <Pressable
-                    style={styles.deleteButton}
-                    onPress={deleteProduct}
-                >
-                    <Text
-                        style={
-                            styles.deleteButtonText
-                        }
-                    >
-                        Delete Product
-                    </Text>
+                <Pressable style={styles.deleteButton} onPress={deleteProduct}>
+                    <Text style={styles.deleteButtonText}>Delete Product</Text>
                 </Pressable>
             </ScrollView>
         </KeyboardAvoidingView>
@@ -1030,86 +883,87 @@ const styles = StyleSheet.create({
         color: "#fff",
         fontWeight: "700",
     },
+
     stockDisplay: {
-    backgroundColor: "#F8FAFC",
-    borderWidth: 1,
-    borderColor: "#E2E8F0",
-    borderRadius: 14,
-    padding: 18,
-    alignItems: "center",
-    marginBottom: 8,
-},
+        backgroundColor: "#F8FAFC",
+        borderWidth: 1,
+        borderColor: "#E2E8F0",
+        borderRadius: 14,
+        padding: 18,
+        alignItems: "center",
+        marginBottom: 8,
+    },
 
-stockDisplayLabel: {
-    color: "#64748B",
-    fontSize: 12,
-    fontWeight: "700",
-},
+    stockDisplayLabel: {
+        color: "#64748B",
+        fontSize: 12,
+        fontWeight: "700",
+    },
 
-stockDisplayValue: {
-    color: "#166534",
-    fontSize: 36,
-    fontWeight: "900",
-    marginTop: 4,
-},
+    stockDisplayValue: {
+        color: "#166534",
+        fontSize: 36,
+        fontWeight: "900",
+        marginTop: 4,
+    },
 
-stockOutValue: {
-    color: "#DC2626",
-},
+    stockOutValue: {
+        color: "#DC2626",
+    },
 
-stockStatus: {
-    marginTop: 3,
-    color: "#16A34A",
-    fontSize: 11,
-    fontWeight: "900",
-    letterSpacing: 1,
-},
+    stockStatus: {
+        marginTop: 3,
+        color: "#16A34A",
+        fontSize: 11,
+        fontWeight: "900",
+        letterSpacing: 1,
+    },
 
-stockOutStatus: {
-    color: "#DC2626",
-},
+    stockOutStatus: {
+        color: "#DC2626",
+    },
 
-reasonInput: {
-    minHeight: 80,
-    paddingTop: 13,
-    textAlignVertical: "top",
-},
+    reasonInput: {
+        minHeight: 80,
+        paddingTop: 13,
+        textAlignVertical: "top",
+    },
 
-stockActions: {
-    flexDirection: "row",
-    gap: 10,
-    marginTop: 14,
-},
+    stockActions: {
+        flexDirection: "row",
+        gap: 10,
+        marginTop: 14,
+    },
 
-addStockButton: {
-    flex: 1,
-    minHeight: 50,
-    borderRadius: 11,
-    backgroundColor: "#16A34A",
-    alignItems: "center",
-    justifyContent: "center",
-},
+    addStockButton: {
+        flex: 1,
+        minHeight: 50,
+        borderRadius: 11,
+        backgroundColor: "#16A34A",
+        alignItems: "center",
+        justifyContent: "center",
+    },
 
-removeStockButton: {
-    flex: 1,
-    minHeight: 50,
-    borderRadius: 11,
-    backgroundColor: "#FEF2F2",
-    borderWidth: 1,
-    borderColor: "#DC2626",
-    alignItems: "center",
-    justifyContent: "center",
-},
+    removeStockButton: {
+        flex: 1,
+        minHeight: 50,
+        borderRadius: 11,
+        backgroundColor: "#FEF2F2",
+        borderWidth: 1,
+        borderColor: "#DC2626",
+        alignItems: "center",
+        justifyContent: "center",
+    },
 
-stockButtonText: {
-    color: "#FFFFFF",
-    fontSize: 14,
-    fontWeight: "800",
-},
+    stockButtonText: {
+        color: "#FFFFFF",
+        fontSize: 14,
+        fontWeight: "800",
+    },
 
-removeStockButtonText: {
-    color: "#DC2626",
-    fontSize: 14,
-    fontWeight: "800",
-},
+    removeStockButtonText: {
+        color: "#DC2626",
+        fontSize: 14,
+        fontWeight: "800",
+    },
 });
