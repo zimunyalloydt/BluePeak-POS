@@ -23,7 +23,7 @@ public class AuthController : ControllerBase
         if (result == null)
         {
             return Unauthorized(
-                "Invalid username, password or organisation code.");
+    "Invalid password or inactive account.");
         }
 
         return Ok(result);

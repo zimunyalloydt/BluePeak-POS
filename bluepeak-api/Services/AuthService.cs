@@ -34,19 +34,68 @@ public class AuthService : IAuthService
     var fingerprint =
         _passwordService.GenerateFingerprint(request.Password);
 
-    var user = await _userRepository
-        .GetByPasswordFingerprintAsync(fingerprint);
+    User? user;
 
-    if (user == null)
-        return null;
+    // TEMPORARY MIGRATION:
+    // Existing accounts may not have password fingerprints.
+    var migrationRequired = await _context.Users.AnyAsync(
+        u => u.PasswordFingerprint == null ||
+             u.PasswordFingerprint == "");
 
-    if (!_passwordService.VerifyPassword(
-            request.Password,
-            user.PasswordHash))
+    if (migrationRequired)
     {
-        return null;
+        // Load existing accounts to identify the password owner.
+        var users = await _context.Users
+            .Include(u => u.Role)
+            .Include(u => u.Organisation)
+            .ToListAsync();
+
+        // Verify the entered password against existing BCrypt hashes.
+        var matchingUsers = users
+            .Where(u =>
+                _passwordService.VerifyPassword(
+                    request.Password,
+                    u.PasswordHash))
+            .Take(2)
+            .ToList();
+
+        // Passwords must identify exactly one account.
+        if (matchingUsers.Count != 1)
+            return null;
+
+        user = matchingUsers[0];
+
+        // Assign the fingerprint to existing accounts.
+        if (string.IsNullOrWhiteSpace(
+                user.PasswordFingerprint))
+        {
+            user.PasswordFingerprint = fingerprint;
+
+            await _context.SaveChangesAsync();
+        }
+        else if (user.PasswordFingerprint != fingerprint)
+        {
+            return null;
+        }
+    }
+    else
+    {
+        // Normal password-only authentication.
+        user = await _userRepository
+            .GetByPasswordFingerprintAsync(fingerprint);
+
+        if (user == null)
+            return null;
+
+        if (!_passwordService.VerifyPassword(
+                request.Password,
+                user.PasswordHash))
+        {
+            return null;
+        }
     }
 
+    // Account validation.
     if (!user.IsActive)
         return null;
 
@@ -57,7 +106,8 @@ public class AuthService : IAuthService
     }
 
     var permissions =
-        await _userRepository.GetUserPermissionsAsync(user.UserId);
+        await _userRepository.GetUserPermissionsAsync(
+            user.UserId);
 
     return new LoginResponseDto
     {
@@ -65,12 +115,17 @@ public class AuthService : IAuthService
         Username = user.Username,
         FullName = $"{user.FirstName} {user.LastName}",
         Role = user.Role?.RoleName ?? "",
+
         Token = _tokenService.GenerateToken(user),
+
         Expiry = DateTime.UtcNow.AddHours(12),
+
         Permissions = permissions,
+
         OrganisationId = user.OrganisationId,
         OrganisationName = user.Organisation.Name,
         OrganisationCode = user.Organisation.OrganisationCode,
+
         OrganisationAddress = user.Organisation.Address,
         OrganisationPhoneNumber = user.Organisation.PhoneNumber,
         OrganisationEmail = user.Organisation.Email,
