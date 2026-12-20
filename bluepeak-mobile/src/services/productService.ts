@@ -135,13 +135,15 @@ export async function getProductsFromServer(): Promise<Product[]> {
     throw new Error("Invalid products response from server.");
   }
 
-  const products = normaliseProducts(response.data);
+  // Never display inactive products.
+  const products = normaliseProducts(
+    response.data.filter(
+      product => product.isActive !== false
+    )
+  );
 
-  try {
-    await syncProductsFromServer(products);
-  } catch (error) {
-    console.warn("Product cache synchronisation failed:", error);
-  }
+  // Synchronise SQLite with the authoritative server list.
+  await syncProductsFromServer(products);
 
   return products;
 }
@@ -172,7 +174,13 @@ export async function searchProducts(query: string): Promise<Product[]> {
     params: { q: query },
   });
 
-  return normaliseProducts(response.data);
+  if (!Array.isArray(response.data)) {
+    throw new Error("Invalid product search response.");
+  }
+
+  return normaliseProducts(
+    response.data.filter(product => product.isActive !== false)
+  );
 }
 
 export async function getProduct(productId: number): Promise<Product> {

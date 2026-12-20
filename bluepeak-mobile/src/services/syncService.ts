@@ -144,13 +144,17 @@ async function getSaleItems(
 
     return db.getAllAsync<LocalSaleItem>(
         `
-       SELECT
+  SELECT
     productId,
+    stockProductIdAtSale,
+    productName,
     quantity,
     saleUnitType,
     unitsPerPackAtSale,
     stockQuantity,
-    unitPrice
+    unitPrice,
+    costPrice,
+    total
 FROM sale_items
         WHERE localSaleId = ?
         ORDER BY id ASC
@@ -230,14 +234,15 @@ async function syncOneSale(
     // Identifies a previously completed offline transaction.
     isOfflineSync: true,
 
-    items: items.map((item) => ({
-        productId: item.productId,
-        quantity: item.quantity,
-        saleUnitType: item.saleUnitType,
-        unitsPerPackAtSale: item.unitsPerPackAtSale,
-        stockQuantity: item.stockQuantity,
-        unitPriceAtSale: item.unitPrice,
-    })),
+  items: items.map((item) => ({
+    productId: item.productId,
+    stockProductIdAtSale: item.productId,
+    quantity: item.quantity,
+    saleUnitType: item.saleUnitType,
+    unitsPerPackAtSale: item.unitsPerPackAtSale,
+    stockQuantity: item.stockQuantity,
+    unitPriceAtSale: item.unitPrice,
+})),
 };
 
         console.log(

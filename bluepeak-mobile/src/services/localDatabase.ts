@@ -562,39 +562,45 @@ export async function syncProductsFromServer(
         unitsPerPack?: number;
     }[]
 ): Promise<void> {
+
     const db = await getDatabase();
 
     await db.withTransactionAsync(async () => {
-        // Find products stored locally.
+
         const localProducts = await db.getAllAsync<{
             id: number;
         }>("SELECT id FROM products");
 
-        // Identify products that no longer exist on the server.
         const serverProductIds = new Set(
-            products.map((product) => product.productId)
+            products.map(product => product.productId)
         );
 
-        // Delete obsolete products from SQLite.
         for (const localProduct of localProducts) {
+
             if (!serverProductIds.has(localProduct.id)) {
+
                 await db.runAsync(
-                    "DELETE FROM products WHERE id = ?",
+                    `
+                    UPDATE products
+                    SET isActive = 0,
+                        updatedAt = ?
+                    WHERE id = ?
+                    `,
+                    new Date().toISOString(),
                     localProduct.id
                 );
 
                 console.log(
-                    `🗑️ Removed obsolete local product ID: ${localProduct.id}`
+                    `Product marked inactive: ${localProduct.id}`
                 );
             }
         }
     });
 
-    // Insert new products and update existing ones.
     await saveProductsLocally(products);
 
     console.log(
-        `✅ SQLite product sync complete. Server products: ${products.length}`
+        `Product synchronisation complete. Server products: ${products.length}`
     );
 }
 
@@ -1006,22 +1012,22 @@ for (const item of sale.items) {
         // 3. Save sale items
         // ---------------------------------------------------------
         for (const item of sale.items) {
-     await db.runAsync(
+await db.runAsync(
     `
-   INSERT INTO sale_items (
-    localSaleId,
-    productId,
-    stockProductIdAtSale,
-    productName,
-    quantity,
-    unitPrice,
-    costPrice,
-    total,
-    saleUnitType,
-    unitsPerPackAtSale,
-    stockQuantity
-)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO sale_items (
+        localSaleId,
+        productId,
+        stockProductIdAtSale,
+        productName,
+        quantity,
+        unitPrice,
+        costPrice,
+        total,
+        saleUnitType,
+        unitsPerPackAtSale,
+        stockQuantity
+    )
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `,
     sale.localSaleId,
     item.productId,
@@ -1029,7 +1035,6 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     item.productName,
     item.quantity,
     item.unitPrice,
-    item.stockProductIdAtSale,
     item.costPrice,
     item.total,
     item.saleUnitType,

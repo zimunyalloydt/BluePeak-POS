@@ -12,6 +12,12 @@
       "bundleIdentifier": "com.zimunyalloydt.bluepeakmobile"
     },
     "android": {
+
+      "permissions": [
+  "android.permission.BLUETOOTH_SCAN",
+  "android.permission.BLUETOOTH_CONNECT",
+  "android.permission.ACCESS_FINE_LOCATION"
+],
       "adaptiveIcon": {
         "backgroundColor": "#E6F4FE",
         "foregroundImage": "./assets/images/android-icon-foreground.png",

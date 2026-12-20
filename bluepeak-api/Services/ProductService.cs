@@ -481,38 +481,24 @@ public async Task<ProductDto?> RemoveStockAsync(
 }
 public async Task<bool> DeleteAsync(int id)
 {
-    int userId = await EnsureManageProductsPermissionAsync();
+    await EnsureManageProductsPermissionAsync();
+
     var organisationId = CurrentOrganisationId;
-    var product =
-        await _repository.GetByProductIdAsync(
-            id,
-            organisationId);
+
+    var product = await _repository.GetByProductIdAsync(
+        id,
+        organisationId
+    );
+
     if (product == null)
         return false;
-    // Preserve historical records when a product has been sold
-    // or refunded. Only deactivate this organisation's product.
-    var hasSales = await _context.SaleItems
-        .AnyAsync(s =>
-            s.ProductId == id &&
-            s.Sale != null &&
-            s.Sale.User != null &&
-            s.Sale.User.OrganisationId == organisationId);
-    var hasRefunds = await _context.RefundItems
-        .AnyAsync(r =>
-            r.ProductId == id &&
-            r.Refund != null &&
-            r.Refund.Sale != null &&
-            r.Refund.Sale.User != null &&
-            r.Refund.Sale.User.OrganisationId == organisationId);
-    if (hasSales || hasRefunds)
-    {
-        product.IsActive = false;
-        _repository.Update(product);
-        await _repository.SaveChangesAsync();
-        return true;
-    }
-    _repository.Delete(product);
+
+    product.IsActive = false;
+
+    _repository.Update(product);
+
     await _repository.SaveChangesAsync();
+
     return true;
 }
 private static ProductDto MapToDto(Product product)

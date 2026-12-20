@@ -23,3 +23,10 @@ secrets.json
 
 # Logs
 *.log
+bluepeak-api/publish/
+
+# Generated builds and local backups
+BluePeak.apk
+Backups/*.sql
+bluepeak-api/publish/
+*.backup-products

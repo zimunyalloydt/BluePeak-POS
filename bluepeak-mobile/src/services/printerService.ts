@@ -562,16 +562,22 @@ export const printerService = {
     };
 
     /* =========================
-       BUSINESS HEADER
-    ========================= */
+  /* =========================
+   BUSINESS HEADER
+========================= */
 
-    await printer.printerAlign(0);
+// Centre business name
+await printer.printerAlign(1);
 
-    // Print plainly (0 = normal size)
-    await printer.printText(`${organisationName.toUpperCase()}\n`, {
-      widthtimes: 0,
-      heigthtimes: 0,
-    });
+// Large, bold business name
+await printer.printText(`${organisationName.toUpperCase()}\n`, {
+  widthtimes: 2,
+  heigthtimes: 2,
+});
+
+// Return to normal font size
+await printer.printText("\n", {});
+await printer.printerAlign(0);
 
     if (organisationAddress) {
       const rawLines = organisationAddress.split(/\r?\n/);

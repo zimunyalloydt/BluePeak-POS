@@ -13,14 +13,16 @@ public class ProductRepository
     {
     }
 
-    public async Task<IEnumerable<Product>> GetAllByOrganisationAsync(
-        int organisationId)
-    {
-        return await _context.Products
-            .Where(p => p.OrganisationId == organisationId)
-            .OrderBy(p => p.ProductName)
-            .ToListAsync();
-    }
+ public async Task<IEnumerable<Product>> GetAllByOrganisationAsync(
+    int organisationId)
+{
+    return await _context.Products
+        .Where(p =>
+            p.OrganisationId == organisationId &&
+            p.IsActive)
+        .OrderBy(p => p.ProductName)
+        .ToListAsync();
+}
 
     public async Task<Product?> GetByProductIdAsync(
         int productId,
@@ -52,25 +54,26 @@ public class ProductRepository
                 p.OrganisationId == organisationId);
     }
 
-    public async Task<IEnumerable<Product>> SearchAsync(
-        string search,
-        int organisationId)
-    {
-        search ??= string.Empty;
+   public async Task<IEnumerable<Product>> SearchAsync(
+    string search,
+    int organisationId)
+{
+    search ??= string.Empty;
 
-        return await _context.Products
-            .Where(p =>
-                p.OrganisationId == organisationId &&
-                (
-                    p.ProductName.Contains(search) ||
-                    (p.ProductCode != null &&
-                     p.ProductCode.Contains(search)) ||
-                    (p.Barcode != null &&
-                     p.Barcode.Contains(search))
-                ))
-            .OrderBy(p => p.ProductName)
-            .ToListAsync();
-    }
+    return await _context.Products
+        .Where(p =>
+            p.OrganisationId == organisationId &&
+            p.IsActive &&
+            (
+                p.ProductName.Contains(search) ||
+                (p.ProductCode != null &&
+                 p.ProductCode.Contains(search)) ||
+                (p.Barcode != null &&
+                 p.Barcode.Contains(search))
+            ))
+        .OrderBy(p => p.ProductName)
+        .ToListAsync();
+}
 
     public async Task<bool> ProductCodeExistsAsync(
         string productCode,

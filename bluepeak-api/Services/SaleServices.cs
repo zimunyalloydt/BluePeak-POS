@@ -410,6 +410,7 @@ public class SaleService : ISaleService
                     {
                         ProductId = product.ProductId,
                         Quantity = item.Quantity,
+                        ProductNameAtSale = product.ProductName,
                         SaleUnitType = saleUnitType,
                         UnitsPerPackAtSale = unitsPerPackAtSale,
                         StockQuantity = stockQuantity,
@@ -530,7 +531,7 @@ public class SaleService : ISaleService
             OrganisationLogoUrl = sale.Organisation?.LogoUrl,
             Items = sale.Items.Select(i => new SaleReceiptItemDto
             {
-                ProductName = i.Product?.ProductName ?? string.Empty,
+               ProductName = i.ProductNameAtSale,
                 Quantity = i.Quantity,
                 SaleUnitType = i.SaleUnitType,
                 UnitsPerPackAtSale = i.UnitsPerPackAtSale,

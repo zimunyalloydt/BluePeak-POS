@@ -581,6 +581,11 @@ namespace bluepeak_api.Migrations
                     b.Property<int>("ProductId")
                         .HasColumnType("int");
 
+                    b.Property<string>("ProductNameAtSale")
+                        .IsRequired()
+                        .HasMaxLength(150)
+                        .HasColumnType("varchar(150)");
+
                     b.Property<int>("Quantity")
                         .HasColumnType("int");
 
@@ -829,7 +834,6 @@ namespace bluepeak_api.Migrations
                         .HasColumnType("int");
 
                     b.Property<string>("PasswordFingerprint")
-                        .IsRequired(false)
                         .HasMaxLength(64)
                         .HasColumnType("varchar(64)");
 

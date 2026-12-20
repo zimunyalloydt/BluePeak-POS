@@ -16,18 +16,18 @@ public class SaleItem
 
     public Product? Product { get; set; }
 
-    // Number of packs or individual units sold.
+    [Required]
+    [MaxLength(150)]
+    public string ProductNameAtSale { get; set; } = string.Empty;
+
     public int Quantity { get; set; }
 
-    // Pack or SingleUnit.
     [Required]
     [MaxLength(20)]
     public string SaleUnitType { get; set; } = "SingleUnit";
 
-    // Historical pack configuration.
     public int UnitsPerPackAtSale { get; set; } = 1;
 
-    // Actual individual units deducted from inventory.
     public int StockQuantity { get; set; }
 
     [Column(TypeName = "decimal(18,2)")]

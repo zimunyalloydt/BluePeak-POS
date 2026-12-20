@@ -39,6 +39,7 @@ import {
 } from "../../services/taskService";
 import {
     getProducts,
+    getProductsFromServer,
     Product,
 } from "../../services/productService";
 import { initializeLocalDatabase } from "../../services/localDatabase";
@@ -573,6 +574,51 @@ export default function CashierScreen() {
 
         try {
             setProcessingSale(true);
+
+            // Validate products online when possible.
+            // Preserve offline checkout using locally cached products.
+            try {
+                const latestProducts = await getProductsFromServer();
+
+                const unavailableItems = cart.filter(item =>
+                    !latestProducts.some(
+                        product =>
+                            product.productId === item.product.productId
+                    )
+                );
+
+                if (unavailableItems.length > 0) {
+                    const unavailableNames = unavailableItems
+                        .map(item => item.product.productName)
+                        .join(", ");
+
+                    setCart(current =>
+                        current.filter(item =>
+                            !unavailableItems.some(
+                                unavailable =>
+                                    unavailable.product.productId ===
+                                    item.product.productId
+                            )
+                        )
+                    );
+
+                    setProducts(latestProducts);
+
+                    Alert.alert(
+                        "Products No Longer Available",
+                        `${unavailableNames} has been removed from your cart. Please review your sale.`
+                    );
+
+                    return;
+                }
+
+                setProducts(latestProducts);
+            } catch (validationError) {
+                console.warn(
+                    "Offline mode: using locally cached products.",
+                    validationError
+                );
+            }
 
             const result = await createSale({
                 userId: user.userId,
