@@ -71,12 +71,24 @@ public class AuthService : IAuthService
                 return null;
             }
 
-            if (matchingUsers.Count > 1)
-            {
-                Console.WriteLine(
-                    "[AUTH MIGRATION] Multiple accounts matched. Login rejected.");
-                return null;
-            }
+           if (matchingUsers.Count > 1)
+{
+    Console.WriteLine(
+        "[AUTH MIGRATION] Multiple accounts matched:");
+
+    foreach (var matchedUser in matchingUsers)
+    {
+        Console.WriteLine(
+            $"UserId: {matchedUser.UserId}, " +
+            $"Username: {matchedUser.Username}, " +
+            $"OrganisationId: {matchedUser.OrganisationId}");
+    }
+
+    Console.WriteLine(
+        "[AUTH MIGRATION] Login rejected because passwords are not unique.");
+
+    return null;
+}
 
             user = matchingUsers[0];
 
