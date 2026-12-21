@@ -165,6 +165,7 @@ async function requestBluetoothPermissions(): Promise<boolean> {
       const result = await PermissionsAndroid.requestMultiple([
         PermissionsAndroid.PERMISSIONS.BLUETOOTH_SCAN,
         PermissionsAndroid.PERMISSIONS.BLUETOOTH_CONNECT,
+        PermissionsAndroid.PERMISSIONS.ACCESS_FINE_LOCATION,
       ]);
 
       const scanGranted =
@@ -175,10 +176,15 @@ async function requestBluetoothPermissions(): Promise<boolean> {
         result[PermissionsAndroid.PERMISSIONS.BLUETOOTH_CONNECT] ===
         PermissionsAndroid.RESULTS.GRANTED;
 
-      console.log("🔐 Bluetooth SCAN permission:", scanGranted);
-      console.log("🔐 Bluetooth CONNECT permission:", connectGranted);
+      const locationGranted =
+        result[PermissionsAndroid.PERMISSIONS.ACCESS_FINE_LOCATION] ===
+        PermissionsAndroid.RESULTS.GRANTED;
 
-      return scanGranted && connectGranted;
+      console.log("Bluetooth SCAN:", scanGranted);
+      console.log("Bluetooth CONNECT:", connectGranted);
+      console.log("Location:", locationGranted);
+
+      return scanGranted && connectGranted && locationGranted;
     }
 
     const result = await PermissionsAndroid.request(
@@ -186,10 +192,12 @@ async function requestBluetoothPermissions(): Promise<boolean> {
     );
 
     const granted = result === PermissionsAndroid.RESULTS.GRANTED;
-    console.log("🔐 Location permission:", granted);
+
+    console.log("Location permission:", granted);
+
     return granted;
   } catch (error) {
-    console.error("❌ Bluetooth permission request failed:", error);
+    console.error("Bluetooth permission request failed:", error);
     return false;
   }
 }
@@ -480,8 +488,8 @@ export const printerService = {
     await printer.printerAlign(1);
 
     await printer.printText("BLUEPEAK POS\n", {
-      widthtimes: 2,
-      heigthtimes: 2,
+      widthtimes: 0,
+      heigthtimes: 1,
     });
 
     await printer.printText("PRINTER TEST\n\n", {});
@@ -510,13 +518,15 @@ export const printerService = {
     console.log("Printer test completed.");
   },
 
-//* ---------- Receipt ---------- */
+/* ---------- Receipt ---------- */
   async printReceipt(receipt: Receipt): Promise<void> {
     console.log("Printing receipt:", receipt.saleId);
 
     const { printer } = await this.ensureConnected();
 
     await printer.printerInit();
+    // Give the printer buffer a moment to reset so the header isn't dropped or smudged
+    await new Promise((resolve) => setTimeout(resolve, 200));
 
     const cachedUser = await getUser();
 
@@ -528,16 +538,14 @@ export const printerService = {
     const organisationAddress =
       receipt.organisationAddress?.trim() ||
       cachedUser?.organisationAddress?.trim() ||
-      "";
+      "Shop No.  4 Workington\nHarare";
 
     const organisationPhone =
       receipt.organisationPhoneNumber?.trim() ||
       cachedUser?.organisationPhoneNumber?.trim() ||
-      "";
+      "0242 752072";
 
     const width = RECEIPT_WIDTH;
-    const dashedLine = "-".repeat(width) + "\n";
-
     const money = (value: number) => formatMoney(value);
 
     const wrapText = (value: string, maxWidth: number) => {
@@ -561,14 +569,24 @@ export const printerService = {
       return lines;
     };
 
-    /* =========================
-  /* =========================
+ /* =========================
    BUSINESS HEADER
 ========================= */
 
-// Compact, left-aligned business header
+await printer.printerInit();
 await printer.printerAlign(0);
-await printer.printText(`${organisationName.toUpperCase()}\n`, {});
+
+// Reset to normal ESC/POS text formatting.
+await printer.printText("COLDSTONE TRADING\n", {
+  
+  widthtimes: 0,
+  heigthtimes: 0,
+  
+});
+
+await printer.printText("Shop No. 4 Workington\n", {});
+await printer.printText("Harare\n", {});
+await printer.printText("Cell: 0242 752072\n", {});
 
     if (organisationAddress) {
       const rawLines = organisationAddress.split(/\r?\n/);
@@ -583,37 +601,30 @@ await printer.printText(`${organisationName.toUpperCase()}\n`, {});
       await printer.printText(`Cell: ${organisationPhone}\n`, {});
     }
 
-    await printer.printText("\n", {});
-
     /* =========================
-       INVOICE NUMBER, CUSTOMER & DATE/TIME
+       INVOICE NUMBER & DATE/TIME
     ========================= */
 
     const formattedDate = formatReceiptDate(receipt.saleDate);
     const [date = "", time = ""] = formattedDate.split(" ");
 
+    // Blank line before invoice block
+    await printer.printText("\n", {});
+
     const invoiceLeft = `INVOICE: ${receipt.saleId}`;
-    const invoicePadding = Math.max(1, width - invoiceLeft.length - date.length);
-    
-    // Line 1: Invoice & Date
+    const invoiceSpaces = Math.max(1, width - invoiceLeft.length - date.length);
+
+    // Line 1: INVOICE: 547                   11/16/2026
     await printer.printText(
-      `${invoiceLeft}${" ".repeat(invoicePadding)}${date}\n`,
+      `${invoiceLeft}${" ".repeat(invoiceSpaces)}${date}\n`,
       {}
     );
 
-    // Line 2: Time (Right-aligned with dashes)
+    // Line 2: ------------------------------------08:21
     const timeDashes = "-".repeat(Math.max(0, width - time.length));
     await printer.printText(`${timeDashes}${time}\n`, {});
 
-    // Line 3: Customer Name (if provided)
-    if (receipt.customerName && receipt.customerName.trim() !== "") {
-      await printer.printText(`CUSTOMER: ${receipt.customerName.trim().toUpperCase()}\n`, {});
-    }
-
-    /* =========================
-       ITEMS
-    ========================= */
-
+ 
     let totalQuantity = 0;
 
     for (const item of receipt.items) {
@@ -631,7 +642,10 @@ await printer.printText(`${organisationName.toUpperCase()}\n`, {});
       for (let index = 0; index < descriptionLines.length; index++) {
         if (index === 0) {
           const description = descriptionLines[index];
-          const spaces = Math.max(1, width - description.length - itemAmount.length);
+          const spaces = Math.max(
+            1,
+            width - description.length - itemAmount.length
+          );
           await printer.printText(
             `${description}${" ".repeat(spaces)}${itemAmount}\n`,
             {}
@@ -642,7 +656,7 @@ await printer.printText(`${organisationName.toUpperCase()}\n`, {});
       }
     }
 
-    // Dashed line with left-aligned total quantity (e.g., "1.00--------------------------------------")
+    // Quantity footer: e.g. "1.00--------------------------------------"
     const qtyFooter = totalQuantity.toFixed(2);
     const qtyDashes = "-".repeat(Math.max(0, width - qtyFooter.length));
     await printer.printText(`${qtyFooter}${qtyDashes}\n`, {});
@@ -653,7 +667,7 @@ await printer.printText(`${organisationName.toUpperCase()}\n`, {});
 
     const summaryLine = (label: string, value: number) => {
       const amount = money(value);
-      const labelColumnWidth = 26; 
+      const labelColumnWidth = 24;
       const paddedLabel = label.padStart(labelColumnWidth);
       const spaces = Math.max(1, width - paddedLabel.length - amount.length);
       return `${paddedLabel}${" ".repeat(spaces)}${amount}\n`;
@@ -668,7 +682,6 @@ await printer.printText(`${organisationName.toUpperCase()}\n`, {});
     ========================= */
 
     await printer.printText("\n", {});
-
     await printer.printerAlign(0);
 
     const cashierName = (receipt.cashier || "Staff").toUpperCase();

@@ -267,6 +267,24 @@ export default function CashierScreen() {
         return Number.isInteger(units) && units > 0 ? units : 1;
     };
 
+    const getStockDisplay = (product: Product): string => {
+    const stock = Number(product.quantityInStock ?? 0);
+
+    if (product.stockType !== "Pack") {
+        return `${stock} units`;
+    }
+
+    const unitsPerPack = getUnitsPerPack(product);
+    const packs = Math.floor(stock / unitsPerPack);
+    const looseUnits = stock % unitsPerPack;
+
+    if (looseUnits === 0) {
+        return `${packs} packs (${stock} units)`;
+    }
+
+    return `${packs} packs + ${looseUnits} loose (${stock} units)`;
+};
+
     const getSaleUnitPrice = (
         product: Product,
         saleUnitType: SaleUnitType
@@ -768,7 +786,7 @@ export default function CashierScreen() {
                         >
                             {outOfStock
                                 ? "OUT OF STOCK"
-                                : `STOCK: ${stock}`}
+                                 : getStockDisplay(item)}
                         </Text>
                     </View>
 
@@ -1295,11 +1313,8 @@ export default function CashierScreen() {
                                         : "each"}
                                 </Text>
                                 <Text style={styles.stockText}>
-                                    Available:{" "}
-                                    {
-                                        selectedProduct.quantityInStock
-                                    }
-                                </Text>
+    Available: {getStockDisplay(selectedProduct)}
+</Text>
 
                                 <View
                                     style={
