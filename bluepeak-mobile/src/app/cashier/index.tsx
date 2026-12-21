@@ -5,7 +5,7 @@ import React, {
     useRef,
     useState,
 } from "react";
-import { printerService } from "../../services/printerService";
+import printerService from "../../services/printerService";
 
 import {
     ActivityIndicator,
