@@ -406,7 +406,9 @@ const alreadyUsed = getCartStockUsed(stockProductId);
 
         setSelectedProduct(product);
         setQuantityInput("1");
-        setSelectedSaleUnitType("SingleUnit");
+        setSelectedSaleUnitType(
+    product.stockType === "Pack" ? "Pack" : "SingleUnit"
+);
         setQuantityModalVisible(true);
     };
 
@@ -1363,6 +1365,50 @@ const outOfStock = stock <= 0;
                                         ? "per pack"
                                         : "each"}
                                 </Text>
+
+                                {selectedProduct.stockType === "Pack" && (
+    <View style={styles.saleUnitSelector}>
+        <Pressable
+            onPress={() => setSelectedSaleUnitType("Pack")}
+            style={[
+                styles.saleUnitOption,
+                selectedSaleUnitType === "Pack" &&
+                    styles.saleUnitOptionActive,
+            ]}
+        >
+            <Text
+                style={[
+                    styles.saleUnitOptionText,
+                    selectedSaleUnitType === "Pack" &&
+                        styles.saleUnitOptionTextActive,
+                ]}
+            >
+                Pack ({getUnitsPerPack(selectedProduct)} units)
+            </Text>
+        </Pressable>
+
+        <Pressable
+            onPress={() =>
+                setSelectedSaleUnitType("SingleUnit")
+            }
+            style={[
+                styles.saleUnitOption,
+                selectedSaleUnitType === "SingleUnit" &&
+                    styles.saleUnitOptionActive,
+            ]}
+        >
+            <Text
+                style={[
+                    styles.saleUnitOptionText,
+                    selectedSaleUnitType === "SingleUnit" &&
+                        styles.saleUnitOptionTextActive,
+                ]}
+            >
+                Individual Unit
+            </Text>
+        </Pressable>
+    </View>
+)}
                                 <Text style={styles.stockText}>
     Available: {getStockDisplay(selectedProduct)}
 </Text>
@@ -2020,6 +2066,39 @@ const styles = StyleSheet.create({
         color: "#64748B",
         textAlign: "center",
     },
+    saleUnitSelector: {
+    flexDirection: "row",
+    gap: 10,
+    marginTop: 18,
+},
+
+saleUnitOption: {
+    flex: 1,
+    minHeight: 48,
+    paddingHorizontal: 8,
+    borderWidth: 1,
+    borderColor: "#CBD5E1",
+    borderRadius: 12,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: "#FFFFFF",
+},
+
+saleUnitOptionActive: {
+    backgroundColor: "#1769E0",
+    borderColor: "#1769E0",
+},
+
+saleUnitOptionText: {
+    fontSize: 13,
+    fontWeight: "700",
+    color: "#475569",
+    textAlign: "center",
+},
+
+saleUnitOptionTextActive: {
+    color: "#FFFFFF",
+},
     modalQuantityControls: {
         flexDirection: "row",
         alignItems: "center",
