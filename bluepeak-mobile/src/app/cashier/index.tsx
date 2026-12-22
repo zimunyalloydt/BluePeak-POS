@@ -448,42 +448,52 @@ const availableStock =
         }
     };
 
-    const confirmQuantity = () => {
-        if (!selectedProduct) return;
+const confirmQuantity = () => {
+    if (!selectedProduct) return;
 
-        const quantity = Number(quantityInput);
+    const quantity = Number(quantityInput);
 
-        if (!Number.isInteger(quantity) || quantity <= 0) {
-            Alert.alert(
-                "Invalid Quantity",
-                "Please enter a valid quantity."
-            );
-            return;
-        }
+    if (!Number.isInteger(quantity) || quantity <= 0) {
+        Alert.alert("Invalid Quantity", "Enter a valid quantity.");
+        return;
+    }
 
-        const factor =
-            selectedSaleUnitType === "Pack"
-                ? getUnitsPerPack(selectedProduct)
-                : 1;
+    const unitsPerPack = getUnitsPerPack(selectedProduct);
 
-        const availableStock =
-            Number(selectedProduct.quantityInStock ?? 0) -
-            getCartStockUsed(selectedProduct.productId);
+    const stockRequired = getStockRequired(
+        quantity,
+        selectedSaleUnitType,
+        unitsPerPack
+    );
 
-        if (quantity * factor > availableStock) {
-            Alert.alert(
-                "Insufficient Stock",
-                "The requested quantity exceeds the remaining stock."
-            );
-            return;
-        }
+    const stockProductId =
+        selectedProduct.stockProductId ??
+        selectedProduct.productId;
 
-        addToCart(
-            selectedProduct,
-            quantity,
-            selectedSaleUnitType
+    const availableStock = Number(
+        selectedProduct.stockQuantityInStock ??
+        selectedProduct.quantityInStock ??
+        0
+    );
+
+    const alreadyUsed = getCartStockUsed(stockProductId);
+
+    if (alreadyUsed + stockRequired > availableStock) {
+        Alert.alert(
+            "Insufficient Stock",
+            `Available: ${availableStock} units.\n` +
+            `Already allocated: ${alreadyUsed} units.\n` +
+            `Requested: ${stockRequired} units.`
         );
-    };
+        return;
+    }
+
+    addToCart(
+        selectedProduct,
+        quantity,
+        selectedSaleUnitType
+    );
+};
 
     const removeFromCart = (
         productId: number,
@@ -622,6 +632,7 @@ const availableStock = Number(
                 `Amount paid must be at least $${cartTotal.toFixed(2)}.`
             );
             return;
+            
         }
 
         try {
@@ -774,8 +785,13 @@ const availableStock = Number(
 
     const renderProduct = ({ item }: { item: Product }) => {
         const imageUrl = getImageUrl(item.imageUrl);
-        const stock = item.quantityInStock ?? 0;
-        const outOfStock = stock <= 0;
+        const stock = Number(
+    item.stockQuantityInStock ??
+    item.quantityInStock ??
+    0
+);
+
+const outOfStock = stock <= 0;
 
         return (
             <Pressable

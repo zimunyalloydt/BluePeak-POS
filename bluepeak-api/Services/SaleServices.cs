@@ -327,6 +327,33 @@ public class SaleService : ISaleService
                         }
                     }
 
+Console.WriteLine("========== INVENTORY SALE DEBUG ==========");
+
+Console.WriteLine(
+    $"Product: {product.ProductName}"
+);
+
+Console.WriteLine(
+    $"Sale Type: {saleUnitType}"
+);
+
+Console.WriteLine(
+    $"Sale Quantity: {item.Quantity}"
+);
+
+Console.WriteLine(
+    $"Units Per Pack: {product.UnitsPerPack}"
+);
+
+Console.WriteLine(
+    $"Calculated Stock Deduction: {stockQuantity}"
+);
+
+Console.WriteLine(
+    $"Stock Owner ID: {stockProductId}"
+);
+
+Console.WriteLine("==========================================");
                     // ==========================================
                     // 8. ATOMIC STOCK DEDUCTION
                     // ==========================================

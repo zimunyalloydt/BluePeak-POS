@@ -320,6 +320,16 @@ export async function createSale(
 
     // 2. Best-effort sync to the server.
     try {
+
+        console.log(
+    "========== SALE REQUEST DEBUG =========="
+);
+
+console.log(
+    JSON.stringify(saleWithClientId.items, null, 2)
+);
+
+console.log("========================================");
         const response = await api.post<CreateSaleResponse>(
             "/Sales",
             saleWithClientId

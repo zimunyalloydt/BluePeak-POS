@@ -26,6 +26,7 @@ interface LocalSale {
 
 interface LocalSaleItem {
     productId: number;
+    stockProductIdAtSale: number;
     quantity: number;
     saleUnitType: "SingleUnit" | "Pack";
     unitsPerPackAtSale: number;
@@ -236,7 +237,7 @@ async function syncOneSale(
 
   items: items.map((item) => ({
     productId: item.productId,
-    stockProductIdAtSale: item.productId,
+   stockProductIdAtSale: item.stockProductIdAtSale,
     quantity: item.quantity,
     saleUnitType: item.saleUnitType,
     unitsPerPackAtSale: item.unitsPerPackAtSale,
