@@ -267,8 +267,12 @@ export default function CashierScreen() {
         return Number.isInteger(units) && units > 0 ? units : 1;
     };
 
-    const getStockDisplay = (product: Product): string => {
-    const stock = Number(product.quantityInStock ?? 0);
+ const getStockDisplay = (product: Product): string => {
+    const stock = Number(
+        product.stockQuantityInStock ??
+        product.quantityInStock ??
+        0
+    );
 
     if (product.stockType !== "Pack") {
         return `${stock} units`;
@@ -306,11 +310,15 @@ export default function CashierScreen() {
         );
     };
 
-    const getCartStockUsed = (productId: number): number => {
-        return cart
-            .filter(item => item.product.productId === productId)
-            .reduce((total, item) => total + item.stockQuantity, 0);
-    };
+   const getCartStockUsed = (stockProductId: number): number => {
+    return cart
+        .filter(
+            item =>
+                (item.product.stockProductId ?? item.product.productId) ===
+                stockProductId
+        )
+        .reduce((total, item) => total + item.stockQuantity, 0);
+};
 
     // ---- Cart -----------------------------------------------------------
 
@@ -328,8 +336,16 @@ export default function CashierScreen() {
             unitsPerPack
         );
 
-        const availableStock = Number(product.quantityInStock ?? 0);
-        const alreadyUsed = getCartStockUsed(product.productId);
+       const stockProductId =
+    product.stockProductId ?? product.productId;
+
+const availableStock = Number(
+    product.stockQuantityInStock ??
+    product.quantityInStock ??
+    0
+);
+
+const alreadyUsed = getCartStockUsed(stockProductId);
 
         if (alreadyUsed + stockRequired > availableStock) {
             Alert.alert(
@@ -403,9 +419,15 @@ export default function CashierScreen() {
                 ? getUnitsPerPack(selectedProduct)
                 : 1;
 
-        const availableStock =
-            Number(selectedProduct.quantityInStock ?? 0) -
-            getCartStockUsed(selectedProduct.productId);
+       const stockProductId =
+    selectedProduct.stockProductId ?? selectedProduct.productId;
+
+const availableStock =
+    Number(
+        selectedProduct.stockQuantityInStock ??
+        selectedProduct.quantityInStock ??
+        0
+    ) - getCartStockUsed(stockProductId);
 
         if ((current + 1) * factor > availableStock) {
             Alert.alert(
@@ -491,13 +513,25 @@ export default function CashierScreen() {
 
             if (!target) return currentCart;
 
-            const alreadyUsed = currentCart
-                .filter(item => item.product.productId === productId)
-                .reduce((total, item) => total + item.stockQuantity, 0);
+            
+            const stockProductId =
+    target.product.stockProductId ?? target.product.productId;
 
-            const factor = target.unitsPerPackAtSale;
-            const availableStock =
-                Number(target.product.quantityInStock ?? 0);
+const alreadyUsed = currentCart
+    .filter(
+        item =>
+            (item.product.stockProductId ?? item.product.productId) ===
+            stockProductId
+    )
+    .reduce((total, item) => total + item.stockQuantity, 0);
+
+const factor = target.unitsPerPackAtSale;
+
+const availableStock = Number(
+    target.product.stockQuantityInStock ??
+    target.product.quantityInStock ??
+    0
+);
 
             if (alreadyUsed + factor > availableStock) {
                 Alert.alert(
@@ -658,7 +692,8 @@ export default function CashierScreen() {
                     saleUnitType: item.saleUnitType,
                     unitsPerPackAtSale: item.unitsPerPackAtSale,
                     stockQuantity: item.stockQuantity,
-                    stockProductIdAtSale: item.product.productId,
+                    stockProductIdAtSale:
+    item.product.stockProductId ?? item.product.productId,
                 })),
             });
 

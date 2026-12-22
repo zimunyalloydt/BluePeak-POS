@@ -9,6 +9,8 @@ public class ProductDto
     public string ProductName { get; set; } = string.Empty;
 
     public string? Barcode { get; set; }
+    public int StockProductId { get; set; }
+public int StockQuantityInStock { get; set; }
 
     public decimal SellingPrice { get; set; }
 

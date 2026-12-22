@@ -364,8 +364,10 @@ if (costPriceColumn?.notnull === 1) {
 
         CREATE TABLE products_new (
             id INTEGER PRIMARY KEY NOT NULL,
+            stockProductId INTEGER,
             productCode TEXT,
             productName TEXT NOT NULL,
+            
             sellingPrice REAL NOT NULL DEFAULT 0,
             sellingPricePerPack REAL,
             costPrice REAL DEFAULT NULL,
@@ -379,6 +381,7 @@ if (costPriceColumn?.notnull === 1) {
 
         INSERT INTO products_new (
             id,
+            stockProductId,
             productCode,
             productName,
             sellingPrice,
@@ -393,6 +396,7 @@ if (costPriceColumn?.notnull === 1) {
         )
         SELECT
             id,
+            stockProductId,
             productCode,
             productName,
             sellingPrice,
@@ -418,19 +422,40 @@ if (costPriceColumn?.notnull === 1) {
     );
 }
 
-    if (!hasUnitsPerPack) {
-        await db.execAsync(`
-            ALTER TABLE products
-            ADD COLUMN unitsPerPack INTEGER NOT NULL DEFAULT 1;
-        `);
+if (!hasUnitsPerPack) {
+    await db.execAsync(`
+        ALTER TABLE products
+        ADD COLUMN unitsPerPack INTEGER NOT NULL DEFAULT 1;
+    `);
 
-        console.log(
-            "🛠️ Database migration: added products.unitsPerPack"
-        );
-    }
-
-    console.log("✅ BluePeak local database initialized");
+    console.log(
+        "🛠️ Database migration: added products.unitsPerPack"
+    );
 }
+
+const updatedProductColumns = await db.getAllAsync<{
+    name: string;
+}>("PRAGMA table_info(products);");
+
+const hasStockProductId = updatedProductColumns.some(
+    (column) => column.name === "stockProductId"
+);
+
+if (!hasStockProductId) {
+    await db.execAsync(`
+        ALTER TABLE products
+        ADD COLUMN stockProductId INTEGER;
+    `);
+
+    console.log(
+        "🛠️ Database migration: added products.stockProductId"
+    );
+}
+
+console.log("✅ BluePeak local database initialized");
+
+}
+
 
 export async function saveProductsLocally(
     products: {
@@ -440,6 +465,8 @@ export async function saveProductsLocally(
         sellingPrice: number;
         costPrice: number | null;
         quantityInStock?: number;
+        stockProductId?: number;
+        stockQuantityInStock?: number;
         imageUrl?: string | null;
         isActive?: boolean;
         sellingPricePerPack?: number | null;
@@ -451,45 +478,47 @@ export async function saveProductsLocally(
 
     await db.withTransactionAsync(async () => {
         for (const product of products) {
-            /*
-             * Pending/failed local sales have already deducted
-             * stock from the phone, but the server may not know
-             * about them yet.
-             *
-             * Therefore, preserve those quantities when
-             * refreshing server products.
-             */
+            const stockProductId =
+                product.stockProductId ?? product.productId;
+
+            const serverStock = Number(
+                product.stockQuantityInStock ??
+                product.quantityInStock ??
+                0
+            );
+
             const pendingStock = await db.getFirstAsync<{
                 reservedQuantity: number;
             }>(
                 `
-               SELECT
-    COALESCE(SUM(
-        CASE
-            WHEN si.stockQuantity > 0
-                THEN si.stockQuantity
-            ELSE si.quantity
-                 * COALESCE(si.unitsPerPackAtSale, 1)
-        END
-    ), 0) AS reservedQuantity
-FROM sale_items si
-
+                SELECT COALESCE(SUM(
+                    CASE
+                        WHEN si.stockQuantity > 0
+                            THEN si.stockQuantity
+                        ELSE si.quantity *
+                             COALESCE(si.unitsPerPackAtSale, 1)
+                    END
+                ), 0) AS reservedQuantity
+                FROM sale_items si
                 INNER JOIN sync_queue q
                     ON q.localSaleId = si.localSaleId
                 WHERE
-                    si.productId = ?
-                    AND q.status IN ('pending', 'failed', 'syncing')
+                    COALESCE(
+                        si.stockProductIdAtSale,
+                        si.productId
+                    ) = ?
+                    AND q.status IN (
+                        'pending',
+                        'failed',
+                        'syncing'
+                    )
                 `,
-                product.productId
+                stockProductId
             );
 
-            const serverStock =
-                product.quantityInStock ?? 0;
-
-            const reservedQuantity =
-                Number(
-                    pendingStock?.reservedQuantity ?? 0
-                );
+            const reservedQuantity = Number(
+                pendingStock?.reservedQuantity ?? 0
+            );
 
             const localAvailableStock = Math.max(
                 0,
@@ -499,26 +528,28 @@ FROM sale_items si
             await db.runAsync(
                 `
                 INSERT INTO products (
-                    id,
-                    productCode,
-                    productName,
-                    sellingPrice,
-                    sellingPricePerPack,
-                    costPrice,
-                    stockType,
-                    unitsPerPack,
-                    quantityInStock,
-                    imageUrl,
-                    isActive,
-                    updatedAt
-                )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    id,
+    stockProductId,
+    productCode,
+    productName,
+    sellingPrice,
+    sellingPricePerPack,
+    costPrice,
+    stockType,
+    unitsPerPack,
+    quantityInStock,
+    imageUrl,
+    isActive,
+    updatedAt
+)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(id) DO UPDATE SET
                     productCode = excluded.productCode,
                     productName = excluded.productName,
                     sellingPrice = excluded.sellingPrice,
                     sellingPricePerPack = excluded.sellingPricePerPack,
                     costPrice = excluded.costPrice,
+                    stockProductId = excluded.stockProductId,
                     stockType = excluded.stockType,
                     unitsPerPack = excluded.unitsPerPack,
                     quantityInStock = excluded.quantityInStock,
@@ -527,6 +558,7 @@ FROM sale_items si
                     updatedAt = excluded.updatedAt
                 `,
                 product.productId,
+                stockProductId,
                 product.productCode,
                 product.productName,
                 product.sellingPrice,
@@ -542,19 +574,20 @@ FROM sale_items si
         }
     });
 
-    console.log(
-        `💾 Cached ${products.length} products locally`
-    );
+    console.log(`Cached ${products.length} products locally`);
 }
 
 export async function syncProductsFromServer(
     products: {
         productId: number;
         productCode: string;
+        
         productName: string;
         sellingPrice: number;
         costPrice: number | null;
         quantityInStock?: number;
+        stockProductId?: number;
+stockQuantityInStock?: number;
         imageUrl?: string | null;
         isActive?: boolean;
         sellingPricePerPack?: number | null;
@@ -941,39 +974,58 @@ export async function saveLocalSale(
     const db = await getDatabase();
 
     await db.withTransactionAsync(async () => {
-        // ---------------------------------------------------------
-        // 1. Verify cached stock for every item BEFORE saving sale
-        // ---------------------------------------------------------
-        
-for (const item of sale.items) {
-    const product = await db.getFirstAsync<{
-        quantityInStock: number;
-    }>(
-        `
-        SELECT quantityInStock
-        FROM products
-        WHERE id = ?
-        `,
-        item.productId
-    );
 
-    const availableStock =
-        Number(product?.quantityInStock ?? 0);
+        // 1. Group stock requirements by shared stock owner.
+        const stockRequirements = new Map<number, {
+            quantity: number;
+            productName: string;
+        }>();
 
-    const stockRequired = item.stockQuantity;
+        for (const item of sale.items) {
+            const stockProductId =
+                item.stockProductIdAtSale || item.productId;
 
-    if (availableStock < stockRequired) {
-        throw new Error(
-            `Insufficient stock for ${item.productName}. ` +
-            `Available: ${availableStock} individual units; ` +
-            `required: ${stockRequired}.`
-        );
-    }
-}
-        // ---------------------------------------------------------
-        // 2. Save the sale
-        // ---------------------------------------------------------
+            const existing =
+                stockRequirements.get(stockProductId);
 
+            stockRequirements.set(stockProductId, {
+                quantity:
+                    (existing?.quantity ?? 0) +
+                    item.stockQuantity,
+                productName:
+                    existing?.productName ?? item.productName,
+            });
+        }
+
+        // 2. Validate combined stock requirements.
+        for (const [stockProductId, requirement]
+            of stockRequirements) {
+
+            const product = await db.getFirstAsync<{
+                quantityInStock: number;
+            }>(
+                `
+                SELECT quantityInStock
+                FROM products
+                WHERE id = ?
+                `,
+                stockProductId
+            );
+
+            const availableStock = Number(
+                product?.quantityInStock ?? 0
+            );
+
+            if (availableStock < requirement.quantity) {
+                throw new Error(
+                    `Insufficient shared stock for ${requirement.productName}. ` +
+                    `Available: ${availableStock}; ` +
+                    `required: ${requirement.quantity}.`
+                );
+            }
+        }
+
+        // 3. Save sale header.
         await db.runAsync(
             `
             INSERT INTO sales (
@@ -1008,54 +1060,62 @@ for (const item of sale.items) {
             "pending"
         );
 
-        // ---------------------------------------------------------
-        // 3. Save sale items
-        // ---------------------------------------------------------
+        // 4. Save individual sale items.
         for (const item of sale.items) {
-await db.runAsync(
-    `
-    INSERT INTO sale_items (
-        localSaleId,
-        productId,
-        stockProductIdAtSale,
-        productName,
-        quantity,
-        unitPrice,
-        costPrice,
-        total,
-        saleUnitType,
-        unitsPerPackAtSale,
-        stockQuantity
-    )
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `,
-    sale.localSaleId,
-    item.productId,
-    item.stockProductIdAtSale,
-    item.productName,
-    item.quantity,
-    item.unitPrice,
-    item.costPrice,
-    item.total,
-    item.saleUnitType,
-    item.unitsPerPackAtSale,
-    item.stockQuantity
-);
-
-await db.runAsync(
-    `
-    UPDATE products
-    SET quantityInStock = quantityInStock - ?
-    WHERE id = ?
-    `,
-    item.stockQuantity,
-    item.productId
-);
+            await db.runAsync(
+                `
+                INSERT INTO sale_items (
+                    localSaleId,
+                    productId,
+                    stockProductIdAtSale,
+                    productName,
+                    quantity,
+                    unitPrice,
+                    costPrice,
+                    total,
+                    saleUnitType,
+                    unitsPerPackAtSale,
+                    stockQuantity
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                `,
+                sale.localSaleId,
+                item.productId,
+                item.stockProductIdAtSale,
+                item.productName,
+                item.quantity,
+                item.unitPrice,
+                item.costPrice,
+                item.total,
+                item.saleUnitType,
+                item.unitsPerPackAtSale,
+                item.stockQuantity
+            );
         }
 
-        // ---------------------------------------------------------
-        // 5. Add sale to sync queue
-        // ---------------------------------------------------------
+        // 5. Deduct from every cached SKU sharing the stock owner.
+        for (const [stockProductId, requirement]
+            of stockRequirements) {
+
+            const result = await db.runAsync(
+                `
+                UPDATE products
+                SET quantityInStock =
+                    quantityInStock - ?
+                WHERE id = ?
+                `,
+                requirement.quantity,
+                stockProductId
+            );
+
+            if (result.changes !== 1) {
+                throw new Error(
+                    `Could not deduct shared stock for ${requirement.productName}.`
+                );
+            }
+        }
+
+        // 6. Add sale to sync queue.
         await db.runAsync(
             `
             INSERT INTO sync_queue (
@@ -1072,7 +1132,7 @@ await db.runAsync(
     });
 
     console.log(
-        `💾 Local sale saved and stock deducted: ${sale.localSaleId}`
+        `Local sale saved and shared stock deducted: ${sale.localSaleId}`
     );
 }
 
@@ -1083,24 +1143,58 @@ export async function rejectLocalSale(
     const db = await getDatabase();
 
     await db.withTransactionAsync(async () => {
+
+        // Only restore stock for a sale that has not
+        // already been rejected or successfully synced.
+        const sale = await db.getFirstAsync<{
+            syncStatus: string;
+        }>(
+            `
+            SELECT syncStatus
+            FROM sales
+            WHERE localSaleId = ?
+            `,
+            localSaleId
+        );
+
+        if (
+            !sale ||
+            sale.syncStatus === "rejected" ||
+            sale.syncStatus === "synced"
+        ) {
+            return;
+        }
+
         const items = await db.getAllAsync<{
             productId: number;
+            stockProductIdAtSale: number | null;
             stockQuantity: number;
         }>(
             `
             SELECT
                 productId,
+                stockProductIdAtSale,
                 stockQuantity
-                
             FROM sale_items
             WHERE localSaleId = ?
             `,
             localSaleId
         );
 
-        // Restore the stock that was deducted when
-        // this local sale was originally created.
+        const stockRestorations = new Map<number, number>();
+
         for (const item of items) {
+            const stockProductId =
+                item.stockProductIdAtSale ?? item.productId;
+
+            stockRestorations.set(
+                stockProductId,
+                (stockRestorations.get(stockProductId) ?? 0) +
+                item.stockQuantity
+            );
+        }
+
+        for (const [stockProductId, quantity] of stockRestorations) {
             await db.runAsync(
                 `
                 UPDATE products
@@ -1108,14 +1202,11 @@ export async function rejectLocalSale(
                     quantityInStock + ?
                 WHERE id = ?
                 `,
-                item.stockQuantity,
-                item.productId
+                quantity,
+                stockProductId
             );
         }
 
-        // Keep the sale locally for history/auditing,
-        // but mark it as rejected so it cannot be
-        // synchronized again.
         await db.runAsync(
             `
             UPDATE sales
@@ -1140,7 +1231,5 @@ export async function rejectLocalSale(
         );
     });
 
-    console.warn(
-        `❌ Local sale rejected: ${localSaleId} — ${errorMessage}`
-    );
+    console.warn(`Local sale rejected: ${localSaleId}`);
 }

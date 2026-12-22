@@ -82,26 +82,37 @@ private int GetCurrentUserId()
 }
 public async Task<IEnumerable<ProductDto>> GetAllAsync()
 {
-    var products =
+    var products = (
         await _repository.GetAllByOrganisationAsync(
-            CurrentOrganisationId);
-    return products.Select(MapToDto);
+            CurrentOrganisationId)).ToList();
+
+    return await MapProductsToDtosAsync(products);
 }
+
 public async Task<ProductDto?> GetByIdAsync(int id)
 {
-    var product =
-        await _repository.GetByProductIdAsync(
-            id,
-            CurrentOrganisationId);
-    return product == null ? null : MapToDto(product);
+    var product = await _repository.GetByProductIdAsync(
+        id,
+        CurrentOrganisationId);
+
+    if (product == null)
+        return null;
+
+    var result = await MapProductsToDtosAsync(
+        new List<Product> { product });
+
+    return result.FirstOrDefault();
 }
+
 public async Task<IEnumerable<ProductDto>> SearchAsync(
     string search)
 {
-    var products = await _repository.SearchAsync(
-        search ?? string.Empty,
-        CurrentOrganisationId);
-    return products.Select(MapToDto);
+    var products = (
+        await _repository.SearchAsync(
+            search ?? string.Empty,
+            CurrentOrganisationId)).ToList();
+
+    return await MapProductsToDtosAsync(products);
 }
 public async Task<ProductDto?> CreateAsync(CreateProductDto dto)
 {
@@ -206,7 +217,8 @@ var product = new Product
 };
     await _repository.AddAsync(product);
     await _repository.SaveChangesAsync();
-    return MapToDto(product);
+    return (await MapProductsToDtosAsync(
+    new List<Product> { product })).First();
 }
 public async Task<ProductDto?> UpdateAsync(
     
@@ -293,7 +305,8 @@ product.IsActive = dto.IsActive;
     _repository.Update(product);
     await _repository.SaveChangesAsync();
 
-    return MapToDto(product);
+    return (await MapProductsToDtosAsync(
+    new List<Product> { product })).First();
 }
 
 public async Task<ProductDto?> AddStockAsync(
@@ -411,7 +424,8 @@ public async Task<ProductDto?> AddStockAsync(
 
     await _repository.SaveChangesAsync();
 
-    return MapToDto(product);
+    return (await MapProductsToDtosAsync(
+    new List<Product> { product })).First();
 }
 public async Task<ProductDto?> RemoveStockAsync(
     int productId,
@@ -477,7 +491,7 @@ public async Task<ProductDto?> RemoveStockAsync(
 
     await _repository.SaveChangesAsync();
 
-    return MapToDto(product);
+    return (await MapProductsToDtosAsync(new List<Product> { product })).First();
 }
 public async Task<bool> DeleteAsync(int id)
 {
@@ -501,9 +515,73 @@ public async Task<bool> DeleteAsync(int id)
 
     return true;
 }
-private static ProductDto MapToDto(Product product)
+private async Task<List<ProductDto>> MapProductsToDtosAsync(
+    List<Product> products)
+{
+    var organisationId = CurrentOrganisationId;
+
+    var productIds = products
+        .Select(p => p.ProductId)
+        .ToList();
+
+    var relationships = await _context.ProductRelationships
+        .Where(r =>
+            r.OrganisationId == organisationId &&
+            r.IsActive &&
+            productIds.Contains(r.ChildProductId))
+        .ToListAsync();
+
+    var parentIds = relationships
+        .Select(r => r.ParentProductId)
+        .Distinct()
+        .ToList();
+
+    var parents = await _context.Products
+        .Where(p =>
+            p.OrganisationId == organisationId &&
+            parentIds.Contains(p.ProductId))
+        .ToDictionaryAsync(p => p.ProductId);
+
+    var result = new List<ProductDto>();
+
+    foreach (var product in products)
+    {
+        var parentRelationships = relationships
+            .Where(r => r.ChildProductId == product.ProductId)
+            .ToList();
+
+        if (parentRelationships.Count > 1)
+        {
+            throw new InvalidOperationException(
+                $"Product {product.ProductName} has multiple active parent relationships. Resolve these before enabling shared stock.");
+        }
+
+        var stockOwner = product;
+
+        if (parentRelationships.Count == 1)
+        {
+            var parentId = parentRelationships[0].ParentProductId;
+
+            if (!parents.TryGetValue(parentId, out stockOwner!))
+            {
+                throw new InvalidOperationException(
+                    $"Stock owner {parentId} was not found.");
+            }
+        }
+
+        result.Add(MapToDto(product, stockOwner));
+    }
+
+    return result;
+}
+
+private static ProductDto MapToDto(
+    Product product,
+    Product stockOwner)
 {
     int unitsPerPack = Math.Max(1, product.UnitsPerPack);
+
+    int sharedStock = stockOwner.QuantityInStock;
 
     return new ProductDto
     {
@@ -511,6 +589,9 @@ private static ProductDto MapToDto(Product product)
         ProductCode = product.ProductCode ?? "",
         ProductName = product.ProductName,
         Barcode = product.Barcode,
+
+        StockProductId = stockOwner.ProductId,
+        StockQuantityInStock = sharedStock,
 
         SellingPrice = product.SellingPrice,
         SellingPricePerPack = product.SellingPricePerPack,
@@ -523,19 +604,18 @@ private static ProductDto MapToDto(Product product)
         StockType = product.StockType,
         UnitsPerPack = product.UnitsPerPack,
 
-        QuantityInStock = product.QuantityInStock,
+        QuantityInStock = sharedStock,
 
         PacksInStock = product.StockType == "Pack"
-            ? product.QuantityInStock / unitsPerPack
+            ? sharedStock / unitsPerPack
             : 0,
 
         LooseUnitsInStock = product.StockType == "Pack"
-            ? product.QuantityInStock % unitsPerPack
-            : product.QuantityInStock,
+            ? sharedStock % unitsPerPack
+            : sharedStock,
 
         IsActive = product.IsActive,
         ImageUrl = product.ImageUrl
     };
 }
-
 }

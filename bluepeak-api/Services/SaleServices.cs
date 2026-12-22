@@ -187,106 +187,145 @@ public class SaleService : ISaleService
                             "SaleUnitType must be SingleUnit or Pack.");
                     }
 
-                  // ==========================================
-// 7. RESOLVE STOCK SOURCE + PRICE + STOCK QTY
-// ==========================================
+                    // ==========================================
+                    // 7. RESOLVE SHARED STOCK SOURCE
+                    // ==========================================
 
-int stockProductId;
-int stockQuantity;
-int unitsPerPackAtSale;
-decimal unitPrice;
+                    int stockProductId;
+                    int stockQuantity;
+                    int unitsPerPackAtSale;
+                    decimal unitPrice;
 
-// Both pack and individual sales deduct from the
-// selected product's own underlying stock balance.
-stockProductId = product.ProductId;
+                    var parentRelationships = await _context.ProductRelationships
+                        .Where(r =>
+                            r.OrganisationId == organisationId &&
+                            r.IsActive &&
+                            r.ChildProductId == product.ProductId)
+                        .ToListAsync();
 
-if (saleUnitType == "Pack")
-{
-    if (product.StockType != "Pack" || product.UnitsPerPack <= 0)
-    {
-        throw new InvalidOperationException(
-            $"{product.ProductName} is not configured as a valid pack.");
-    }
+                    if (parentRelationships.Count > 1)
+                    {
+                        throw new InvalidOperationException(
+                            $"{product.ProductName} has multiple active parent stock relationships.");
+                    }
 
-    if (dto.IsOfflineSync)
-    {
-        if (!item.UnitsPerPackAtSale.HasValue ||
-            !item.StockQuantity.HasValue ||
-            !item.StockProductIdAtSale.HasValue ||
-            !item.UnitPriceAtSale.HasValue)
-        {
-            throw new ArgumentException(
-                $"Offline sale item for {product.ProductName} " +
-                "is missing historical sale information.");
-        }
+                    stockProductId = product.ProductId;
 
-        if (item.StockProductIdAtSale.Value != product.ProductId)
-        {
-            throw new ArgumentException(
-                "Historical stock product does not match the sold product.");
-        }
+                    if (parentRelationships.Count == 1)
+                    {
+                        stockProductId = parentRelationships[0].ParentProductId;
+                    }
 
-        unitsPerPackAtSale = item.UnitsPerPackAtSale.Value;
-        stockQuantity = item.StockQuantity.Value;
-        unitPrice = item.UnitPriceAtSale.Value;
+                    var stockOwner = await _context.Products
+                        .FirstOrDefaultAsync(p =>
+                            p.ProductId == stockProductId &&
+                            p.OrganisationId == organisationId &&
+                            p.IsActive);
 
-        if (unitsPerPackAtSale <= 0 ||
-            stockQuantity != checked(item.Quantity * unitsPerPackAtSale))
-        {
-            throw new ArgumentException(
-                "Historical pack stock information is invalid.");
-        }
+                    if (stockOwner == null)
+                    {
+                        throw new InvalidOperationException(
+                            "The shared stock owner could not be found or is inactive.");
+                    }
 
-        if (unitPrice < 0)
-        {
-            throw new ArgumentException(
-                "Historical sale prices cannot be negative.");
-        }
-    }
-    else
-    {
-        unitsPerPackAtSale = product.UnitsPerPack;
+                    // ==========================================
+                    // 7A. RESOLVE SALE QUANTITY AND PRICE
+                    // ==========================================
 
-        stockQuantity = checked(
-            item.Quantity * unitsPerPackAtSale);
+                    if (saleUnitType == "Pack")
+                    {
+                        if (product.StockType != "Pack" || product.UnitsPerPack <= 0)
+                        {
+                            throw new InvalidOperationException(
+                                $"{product.ProductName} is not configured as a valid pack.");
+                        }
 
-        if (!product.SellingPricePerPack.HasValue ||
-            product.SellingPricePerPack.Value <= 0)
-        {
-            throw new InvalidOperationException(
-                $"{product.ProductName} has an invalid pack selling price.");
-        }
+                        if (parentRelationships.Count == 1 &&
+                            parentRelationships[0].UnitsPerParent != product.UnitsPerPack)
+                        {
+                            throw new InvalidOperationException(
+                                "Pack configuration does not match its shared stock relationship.");
+                        }
 
-        unitPrice = product.SellingPricePerPack.Value;
-    }
-}
-else
-{
-    unitsPerPackAtSale = 1;
-    stockQuantity = item.Quantity;
+                        if (dto.IsOfflineSync)
+                        {
+                            if (!item.UnitsPerPackAtSale.HasValue ||
+                                !item.StockQuantity.HasValue ||
+                                !item.StockProductIdAtSale.HasValue ||
+                                !item.UnitPriceAtSale.HasValue)
+                            {
+                                throw new ArgumentException(
+                                    $"Offline sale item for {product.ProductName} is missing historical information.");
+                            }
 
-    if (dto.IsOfflineSync)
-    {
-        if (!item.UnitPriceAtSale.HasValue)
-        {
-            throw new ArgumentException(
-                $"Offline sale item for {product.ProductName} " +
-                "is missing historical sale information.");
-        }
+                            if (item.StockProductIdAtSale.Value != stockProductId)
+                            {
+                                throw new ArgumentException(
+                                    "Historical stock owner does not match the current shared stock owner.");
+                            }
 
-        unitPrice = item.UnitPriceAtSale.Value;
+                            unitsPerPackAtSale = item.UnitsPerPackAtSale.Value;
+                            stockQuantity = item.StockQuantity.Value;
+                            unitPrice = item.UnitPriceAtSale.Value;
 
-        if (unitPrice < 0)
-        {
-            throw new ArgumentException(
-                "Historical sale prices cannot be negative.");
-        }
-    }
-    else
-    {
-        unitPrice = product.SellingPrice;
-    }
-}
+                            if (unitsPerPackAtSale != product.UnitsPerPack ||
+                                stockQuantity != checked(item.Quantity * unitsPerPackAtSale) ||
+                                unitPrice < 0)
+                            {
+                                throw new ArgumentException(
+                                    "Historical pack sale information is invalid.");
+                            }
+                        }
+                        else
+                        {
+                            unitsPerPackAtSale = product.UnitsPerPack;
+
+                            stockQuantity = checked(
+                                item.Quantity * unitsPerPackAtSale);
+
+                            if (!product.SellingPricePerPack.HasValue ||
+                                product.SellingPricePerPack.Value <= 0)
+                            {
+                                throw new InvalidOperationException(
+                                    $"{product.ProductName} has an invalid pack selling price.");
+                            }
+
+                            unitPrice = product.SellingPricePerPack.Value;
+                        }
+                    }
+                    else
+                    {
+                        unitsPerPackAtSale = 1;
+                        stockQuantity = item.Quantity;
+
+                        if (dto.IsOfflineSync)
+                        {
+                            if (!item.UnitPriceAtSale.HasValue)
+                            {
+                                throw new ArgumentException(
+                                    $"Offline sale item for {product.ProductName} is missing historical pricing.");
+                            }
+
+                            if (item.StockProductIdAtSale.HasValue &&
+                                item.StockProductIdAtSale.Value != stockProductId)
+                            {
+                                throw new ArgumentException(
+                                    "Historical stock owner does not match the current shared stock owner.");
+                            }
+
+                            unitPrice = item.UnitPriceAtSale.Value;
+
+                            if (unitPrice < 0)
+                            {
+                                throw new ArgumentException(
+                                    "Historical sale prices cannot be negative.");
+                            }
+                        }
+                        else
+                        {
+                            unitPrice = product.SellingPrice;
+                        }
+                    }
 
                     // ==========================================
                     // 8. ATOMIC STOCK DEDUCTION
@@ -295,14 +334,9 @@ else
                     var stockQuery = _context.Products
                         .Where(p =>
                             p.ProductId == stockProductId &&
-                            p.OrganisationId == organisationId);
-
-                    if (!dto.IsOfflineSync)
-                    {
-                        stockQuery = stockQuery.Where(p =>
+                            p.OrganisationId == organisationId &&
                             p.IsActive &&
                             p.QuantityInStock >= stockQuantity);
-                    }
 
                     int affectedRows = await stockQuery.ExecuteUpdateAsync(setters =>
                         setters.SetProperty(
@@ -357,10 +391,6 @@ else
                     // 10. BUILD SALE ITEM + ACCUMULATE SUBTOTAL
                     // ==========================================
 
-                    // The line total is charged at the price the
-                    // customer actually pays per sold unit:
-                    //  - Pack       -> SellingPricePerPack (or snapshot)
-                    //  - SingleUnit -> SellingPrice     (or snapshot)
                     decimal lineTotal = unitPrice * item.Quantity;
 
                     subtotal += lineTotal;
@@ -490,7 +520,7 @@ else
             OrganisationLogoUrl = sale.Organisation?.LogoUrl,
             Items = sale.Items.Select(i => new SaleReceiptItemDto
             {
-               ProductName = i.ProductNameAtSale,
+                ProductName = i.ProductNameAtSale,
                 Quantity = i.Quantity,
                 SaleUnitType = i.SaleUnitType,
                 UnitsPerPackAtSale = i.UnitsPerPackAtSale,
