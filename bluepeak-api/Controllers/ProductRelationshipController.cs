@@ -44,6 +44,21 @@ public class ProductRelationshipController : ControllerBase
         }
     }
 
+    [HttpGet]
+public async Task<IActionResult> GetAll()
+{
+    try
+    {
+        var relationships = await _service.GetAllAsync();
+
+        return Ok(relationships);
+    }
+    catch (UnauthorizedAccessException)
+    {
+        return Forbid();
+    }
+}
+
     [HttpGet("product/{productId:int}")]
     public async Task<IActionResult> GetForProduct(int productId)
     {

@@ -187,27 +187,67 @@ public class ProductRelationshipService : IProductRelationshipService
                 r.ChildProduct!));
     }
 
-    private static ProductRelationshipDto MapToDto(
-        ProductRelationship relationship,
-        Product parent,
-        Product child)
+    public async Task<IEnumerable<ProductRelationshipDto>> GetAllAsync()
+{
+    await GetAuthorisedUserIdAsync();
+
+    var organisationId = _organisationContext.OrganisationId;
+
+    var relationships = await _context.ProductRelationships
+        .Include(r => r.ParentProduct)
+        .Include(r => r.ChildProduct)
+        .Where(r =>
+            r.OrganisationId == organisationId &&
+            r.IsActive)
+        .OrderBy(r => r.ParentProduct!.ProductName)
+        .ToListAsync();
+
+    return relationships.Select(r =>
+        MapToDto(
+            r,
+            r.ParentProduct!,
+            r.ChildProduct!));
+}
+
+private static ProductRelationshipDto MapToDto(
+    ProductRelationship relationship,
+    Product parent,
+    Product child)
+{
+    var unitsPerParent = Math.Max(1, relationship.UnitsPerParent);
+
+    // The parent owns the shared stock balance.
+    var totalUnits = Math.Max(0, parent.QuantityInStock);
+
+    return new ProductRelationshipDto
     {
-        return new ProductRelationshipDto
-        {
-            ProductRelationshipId =
-                relationship.ProductRelationshipId,
+        ProductRelationshipId =
+            relationship.ProductRelationshipId,
 
-            ParentProductId = parent.ProductId,
-            ParentProductCode = parent.ProductCode ?? string.Empty,
-            ParentProductName = parent.ProductName,
+        ParentProductId = parent.ProductId,
+        ParentProductCode = parent.ProductCode ?? string.Empty,
+        ParentProductName = parent.ProductName,
 
-            ChildProductId = child.ProductId,
-            ChildProductCode = child.ProductCode ?? string.Empty,
-            ChildProductName = child.ProductName,
+        ChildProductId = child.ProductId,
+        ChildProductCode = child.ProductCode ?? string.Empty,
+        ChildProductName = child.ProductName,
 
-            UnitsPerParent = relationship.UnitsPerParent,
+        UnitsPerParent = unitsPerParent,
 
-            IsActive = relationship.IsActive
-        };
-    }
+        ParentSellingPricePerPack =
+            parent.SellingPricePerPack ?? 0m,
+
+        ChildSellingPrice = child.SellingPrice,
+
+        CostPricePerUnit = child.CostPrice ?? 0m,
+
+        TotalUnitsInStock = totalUnits,
+
+        PacksInStock = totalUnits / unitsPerParent,
+
+        LooseUnitsInStock = totalUnits % unitsPerParent,
+
+        IsActive = relationship.IsActive
+    };
+}
 }

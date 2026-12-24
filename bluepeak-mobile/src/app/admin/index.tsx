@@ -160,6 +160,14 @@ export default function AdminDashboard() {
             tint: "#FDE68A",
         },
         {
+    key: "relationships",
+    emoji: "🔗",
+    title: "Packaging Relationships",
+    desc: "View pack pricing and shared inventory",
+    route: "/admin/relationships",
+    tint: "#A78BFA",
+},
+        {
             key: "prediction",
             emoji: "🧠",
             title: "Smart Inventory",

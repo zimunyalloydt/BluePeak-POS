@@ -9,4 +9,6 @@ public interface IProductRelationshipService
 
     Task<IEnumerable<ProductRelationshipDto>> GetForProductAsync(
         int productId);
+
+    Task<IEnumerable<ProductRelationshipDto>> GetAllAsync();
 }

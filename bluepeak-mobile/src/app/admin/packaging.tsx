@@ -13,6 +13,7 @@ import {
     TextInput,
     View,
 } from "react-native";
+
 import { useRouter } from "expo-router";
 import * as ImagePicker from "expo-image-picker";
 
@@ -24,43 +25,67 @@ type StockType = "SingleUnit" | "Pack";
 export default function CreateProduct() {
     const router = useRouter();
 
-    // ---- PARENT / MAIN PRODUCT STATE ----
+    // ==========================================
+    // PARENT PRODUCT
+    // ==========================================
+
     const [productCode, setProductCode] = useState("");
     const [productName, setProductName] = useState("");
     const [barcode, setBarcode] = useState("");
 
+    // Individual selling price.
+    // For Pack products, this is also assigned to the child.
     const [sellingPrice, setSellingPrice] = useState("");
+
+    // Cost price per individual unit.
     const [costPrice, setCostPrice] = useState("");
 
-    const [stockType, setStockType] = useState<StockType>("SingleUnit");
+    const [stockType, setStockType] =
+        useState<StockType>("SingleUnit");
 
-    const [quantityInStock, setQuantityInStock] = useState("0");
-    const [unitsPerPack, setUnitsPerPack] = useState("12");
-    const [sellingPricePerPack, setSellingPricePerPack] = useState("");
-    const [packQuantity, setPackQuantity] = useState("0");
+    const [quantityInStock, setQuantityInStock] =
+        useState("0");
+
+    const [unitsPerPack, setUnitsPerPack] =
+        useState("12");
+
+    // Selling price for one complete pack.
+    const [sellingPricePerPack, setSellingPricePerPack] =
+        useState("");
+
+    const [packQuantity, setPackQuantity] =
+        useState("0");
 
     const [isActive, setIsActive] = useState(true);
-    const [selectedImage, setSelectedImage] = useState<any>(null);
 
-    // ---- CHILD PRODUCT STATE (only when Pack) ----
+    const [selectedImage, setSelectedImage] =
+        useState<any>(null);
+
+    // ==========================================
+    // CHILD PRODUCT
+    // ==========================================
+
     const [childCode, setChildCode] = useState("");
     const [childName, setChildName] = useState("");
     const [childBarcode, setChildBarcode] = useState("");
-    const [childSellingPrice, setChildSellingPrice] = useState("");
-    const [childCostPrice, setChildCostPrice] = useState("");
-    const [childStock, setChildStock] = useState("0");
-    const [childIsActive, setChildIsActive] = useState(true);
-    const [childImage, setChildImage] = useState<any>(null);
+
+    const [childIsActive, setChildIsActive] =
+        useState(true);
+
+    const [childImage, setChildImage] =
+        useState<any>(null);
 
     const [saving, setSaving] = useState(false);
 
     const isPack = stockType === "Pack";
 
-    // ---- IMAGE PICKERS ----
-    const pickParentImage = () => pickImage(setSelectedImage);
-    const pickChildImage = () => pickImage(setChildImage);
+    // ==========================================
+    // IMAGE PICKERS
+    // ==========================================
 
-    const pickImage = async (setter: (v: any) => void) => {
+    const pickImage = async (
+        setter: (value: any) => void
+    ) => {
         try {
             const permission =
                 await ImagePicker.requestMediaLibraryPermissionsAsync();
@@ -73,87 +98,156 @@ export default function CreateProduct() {
                 return;
             }
 
-            const result = await ImagePicker.launchImageLibraryAsync({
-                mediaTypes: ["images"],
-                allowsEditing: true,
-                aspect: [1, 1],
-                quality: 0.8,
-            });
+            const result =
+                await ImagePicker.launchImageLibraryAsync({
+                    mediaTypes: ["images"],
+                    allowsEditing: true,
+                    aspect: [1, 1],
+                    quality: 0.8,
+                });
 
-            if (!result.canceled && result.assets?.length) {
+            if (
+                !result.canceled &&
+                result.assets?.length
+            ) {
                 setter(result.assets[0]);
             }
         } catch (error) {
             console.error(error);
-            Alert.alert("Error", "Could not select image.");
+
+            Alert.alert(
+                "Error",
+                "Could not select image."
+            );
         }
     };
 
-    // ---- HELPERS ----
-    const buildFormData = (fields: Record<string, string>, image: any) => {
+    // ==========================================
+    // FORM DATA HELPER
+    // ==========================================
+
+    const buildFormData = (
+        fields: Record<string, string>,
+        image: any
+    ) => {
         const formData = new FormData();
 
-        Object.entries(fields).forEach(([key, value]) => {
-            formData.append(key, value);
-        });
+        Object.entries(fields).forEach(
+            ([key, value]) => {
+                formData.append(key, value);
+            }
+        );
 
         if (image?.uri) {
             const uri = image.uri;
-            const fileName = uri.split("/").pop() || "product.jpg";
-            const extension = fileName.split(".").pop()?.toLowerCase();
-            let mimeType = "image/jpeg";
-            if (extension === "png") mimeType = "image/png";
-            else if (extension === "webp") mimeType = "image/webp";
 
-            formData.append("Image", {
-                uri,
-                name: fileName,
-                type: mimeType,
-            } as any);
+            const fileName =
+                uri.split("/").pop() ||
+                "product.jpg";
+
+            const extension =
+                fileName
+                    .split(".")
+                    .pop()
+                    ?.toLowerCase();
+
+            let mimeType = "image/jpeg";
+
+            if (extension === "png") {
+                mimeType = "image/png";
+            } else if (extension === "webp") {
+                mimeType = "image/webp";
+            }
+
+            formData.append(
+                "Image",
+                {
+                    uri,
+                    name: fileName,
+                    type: mimeType,
+                } as any
+            );
         }
 
         return formData;
     };
 
-    const extractProductId = (responseData: any): number | null => {
+    // ==========================================
+    // EXTRACT PRODUCT ID
+    // ==========================================
+
+    const extractProductId = (
+        responseData: any
+    ): number | null => {
         const product =
             responseData?.product ??
             responseData?.data ??
             responseData;
 
-        return (
+        const id =
             product?.productId ??
             product?.ProductId ??
-            product?.id ??
-            null
-        );
+            product?.id;
+
+        return Number.isInteger(Number(id)) &&
+            Number(id) > 0
+            ? Number(id)
+            : null;
     };
 
-    // ---- SUBMIT ----
+    // ==========================================
+    // CREATE PRODUCT
+    // ==========================================
+
     const createProduct = async () => {
-        // ===== PARENT VALIDATION =====
+
+        // --------------------------------------
+        // PARENT VALIDATION
+        // --------------------------------------
+
         if (!productCode.trim()) {
-            Alert.alert("Validation", "Product code is required.");
+            Alert.alert(
+                "Validation",
+                "Product code is required."
+            );
             return;
         }
+
         if (!productName.trim()) {
-            Alert.alert("Validation", "Product name is required.");
+            Alert.alert(
+                "Validation",
+                "Product name is required."
+            );
             return;
         }
 
         const selling = Number(sellingPrice);
-        const cost = costPrice.trim() === "" ? null : Number(costPrice);
+
+        const cost =
+            costPrice.trim() === ""
+                ? null
+                : Number(costPrice);
 
         if (
             sellingPrice.trim() === "" ||
             !Number.isFinite(selling) ||
             selling < 0
         ) {
-            Alert.alert("Validation", "Enter a valid individual selling price.");
+            Alert.alert(
+                "Validation",
+                "Enter a valid individual selling price."
+            );
             return;
         }
-        if (cost !== null && (!Number.isFinite(cost) || cost < 0)) {
-            Alert.alert("Validation", "Enter a valid cost price.");
+
+        if (
+            cost !== null &&
+            (!Number.isFinite(cost) || cost < 0)
+        ) {
+            Alert.alert(
+                "Validation",
+                "Enter a valid cost price."
+            );
             return;
         }
 
@@ -162,22 +256,35 @@ export default function CreateProduct() {
         const packPrice = Number(sellingPricePerPack);
         const packs = Number(packQuantity);
 
+        // --------------------------------------
+        // PACK VALIDATION
+        // --------------------------------------
+
         if (isPack) {
-            if (!Number.isInteger(units) || units <= 0) {
+
+            if (
+                !Number.isInteger(units) ||
+                units <= 0
+            ) {
                 Alert.alert(
                     "Validation",
                     "Units per pack must be a whole number greater than zero."
                 );
                 return;
             }
+
             if (
                 sellingPricePerPack.trim() === "" ||
                 !Number.isFinite(packPrice) ||
                 packPrice < 0
             ) {
-                Alert.alert("Validation", "Enter a valid selling price per pack.");
+                Alert.alert(
+                    "Validation",
+                    "Enter a valid selling price per pack."
+                );
                 return;
             }
+
             if (
                 packQuantity.trim() === "" ||
                 !Number.isInteger(packs) ||
@@ -190,16 +297,28 @@ export default function CreateProduct() {
                 return;
             }
 
-            // ===== CHILD VALIDATION (only when Pack) =====
+            // Child information.
+
             if (!childCode.trim()) {
-                Alert.alert("Validation", "Child product code is required.");
+                Alert.alert(
+                    "Validation",
+                    "Child product code is required."
+                );
                 return;
             }
+
             if (!childName.trim()) {
-                Alert.alert("Validation", "Child product name is required.");
+                Alert.alert(
+                    "Validation",
+                    "Child product name is required."
+                );
                 return;
             }
-            if (childCode.trim().toLowerCase() === productCode.trim().toLowerCase()) {
+
+            if (
+                childCode.trim().toLowerCase() ===
+                productCode.trim().toLowerCase()
+            ) {
                 Alert.alert(
                     "Validation",
                     "Parent and child product codes must be different."
@@ -207,38 +326,12 @@ export default function CreateProduct() {
                 return;
             }
 
-            const childSelling = Number(childSellingPrice);
-            const childCost =
-                childCostPrice.trim() === "" ? null : Number(childCostPrice);
-            const childStockNum = Number(childStock);
+        } else {
 
             if (
-                childSellingPrice.trim() === "" ||
-                !Number.isFinite(childSelling) ||
-                childSelling < 0
+                !Number.isInteger(stock) ||
+                stock < 0
             ) {
-                Alert.alert(
-                    "Validation",
-                    "Enter a valid child individual selling price."
-                );
-                return;
-            }
-            if (
-                childCost !== null &&
-                (!Number.isFinite(childCost) || childCost < 0)
-            ) {
-                Alert.alert("Validation", "Enter a valid child cost price.");
-                return;
-            }
-            if (!Number.isInteger(childStockNum) || childStockNum < 0) {
-                Alert.alert(
-                    "Validation",
-                    "Child stock must be a whole number of zero or more."
-                );
-                return;
-            }
-        } else {
-            if (!Number.isInteger(stock) || stock < 0) {
                 Alert.alert(
                     "Validation",
                     "Stock must be a whole number of zero or more."
@@ -247,57 +340,112 @@ export default function CreateProduct() {
             }
         }
 
+        // --------------------------------------
+        // CALCULATED VALUES
+        // --------------------------------------
+
+        const totalIndividualStock = isPack
+            ? packs * units
+            : stock;
+
+        if (
+            !Number.isSafeInteger(totalIndividualStock) ||
+            totalIndividualStock < 0
+        ) {
+            Alert.alert(
+                "Validation",
+                "Calculated stock quantity is invalid."
+            );
+            return;
+        }
+
+        // --------------------------------------
+        // START CREATION
+        // --------------------------------------
+
         setSaving(true);
 
         try {
             let childProductId: number | null = null;
 
-            // ===== STEP 1: CREATE CHILD PRODUCT (only for Pack) =====
+            // ==================================
+            // STEP 1: CREATE CHILD PRODUCT
+            // ==================================
+
             if (isPack) {
-                const childSelling = Number(childSellingPrice);
-                const childCost =
-                    childCostPrice.trim() === "" ? null : Number(childCostPrice);
-                const childStockNum = Number(childStock);
 
                 const childFields: Record<string, string> = {
                     ProductCode: childCode.trim(),
+
                     ProductName: childName.trim(),
+
                     Barcode: childBarcode.trim(),
-                    SellingPrice: String(childSelling),
+
+                    // Reuse individual selling price.
+                    SellingPrice: String(selling),
+
+                    // Reuse individual cost price.
+                    ...(cost !== null
+                        ? { CostPrice: String(cost) }
+                        : {}),
+
                     StockType: "SingleUnit",
+
                     UnitsPerPack: "1",
-                    QuantityInStock: String(childStockNum),
+
+                    // Parent owns the inventory.
+                    QuantityInStock: "0",
+
                     IsActive: String(childIsActive),
                 };
 
-                if (childCost !== null) {
-                    childFields.CostPrice = String(childCost);
-                }
+                const childFormData = buildFormData(
+                    childFields,
+                    childImage
+                );
 
-                const childFormData = buildFormData(childFields, childImage);
+                const childResponse = await api.post(
+                    "/Product",
+                    childFormData,
+                    {
+                        headers: {
+                            "Content-Type":
+                                "multipart/form-data",
+                        },
+                    }
+                );
 
-                const childResponse = await api.post("/Product", childFormData, {
-                    headers: { "Content-Type": "multipart/form-data" },
-                });
-
-                childProductId = extractProductId(childResponse.data);
+                childProductId = extractProductId(
+                    childResponse.data
+                );
 
                 if (!childProductId) {
                     throw new Error(
-                        "Child product was created but its ID could not be read " +
-                        "from the response. Please set up the relationship manually."
+                        "Child product was created but its ID could not be retrieved."
                     );
                 }
             }
 
-            // ===== STEP 2: CREATE PARENT PRODUCT =====
+            // ==================================
+            // STEP 2: CREATE PARENT PRODUCT
+            // ==================================
+
             const parentFields: Record<string, string> = {
                 ProductCode: productCode.trim(),
+
                 ProductName: productName.trim(),
+
                 Barcode: barcode.trim(),
+
+                // Individual selling price.
                 SellingPrice: String(selling),
+
                 StockType: stockType,
-                UnitsPerPack: String(isPack ? units : 1),
+
+                UnitsPerPack: String(
+                    isPack ? units : 1
+                ),
+
                 IsActive: String(isActive),
             };
 
@@ -306,56 +454,110 @@ export default function CreateProduct() {
             }
 
             if (isPack) {
-                parentFields.SellingPricePerPack = String(packPrice);
-                parentFields.PackQuantity = String(packs);
+
+                // Complete pack selling price.
+                parentFields.SellingPricePerPack =
+                    String(packPrice);
+
+                // Number of complete packs.
+                parentFields.PackQuantity =
+                    String(packs);
+
+                // Backend calculates:
+                // PackQuantity * UnitsPerPack.
                 parentFields.QuantityInStock = "0";
+
             } else {
-                parentFields.QuantityInStock = String(stock);
+
+                parentFields.QuantityInStock =
+                    String(stock);
             }
 
-            const parentFormData = buildFormData(parentFields, selectedImage);
+            const parentFormData = buildFormData(
+                parentFields,
+                selectedImage
+            );
 
-            const parentResponse = await api.post("/Product", parentFormData, {
-                headers: { "Content-Type": "multipart/form-data" },
-            });
+            const parentResponse = await api.post(
+                "/Product",
+                parentFormData,
+                {
+                    headers: {
+                        "Content-Type":
+                            "multipart/form-data",
+                    },
+                }
+            );
 
-            const parentProductId = extractProductId(parentResponse.data);
+            const parentProductId = extractProductId(
+                parentResponse.data
+            );
 
-            // ===== STEP 3: CREATE RELATIONSHIP (only for Pack) =====
+            if (!parentProductId) {
+                throw new Error(
+                    "Parent product was created but its ID could not be retrieved."
+                );
+            }
+
+            // ==================================
+            // STEP 3: CREATE RELATIONSHIP
+            // ==================================
+
             if (isPack) {
-                if (!parentProductId) {
+
+                if (!childProductId) {
                     throw new Error(
-                        "Parent product was created but its ID could not be read " +
-                        "from the response. Please set up the relationship manually."
+                        "Child product ID is missing."
                     );
                 }
 
                 await createProductRelationship({
                     parentProductId,
-                    childProductId: childProductId!,
+                    childProductId,
                     unitsPerParent: units,
                 });
             }
 
+            // ==================================
+            // SUCCESS
+            // ==================================
+
             Alert.alert(
                 "Success",
-                isPack
-                    ? "Pack product, child product, and packaging relationship created successfully."
-                    : "Product created successfully.",
-                [{ text: "OK", onPress: () => router.back() }]
-            );
-        } catch (error: any) {
-            console.error("CREATE PRODUCT DIAGNOSTICS:", {
-                message: error?.message,
-                code: error?.code,
-                status: error?.response?.status,
-                response: error?.response?.data,
-                url: error?.config?.url,
-                baseURL: error?.config?.baseURL,
-                method: error?.config?.method,
-            });
 
-            const responseData = error?.response?.data;
+                isPack
+                    ? (
+                        "Pack product, child product and packaging relationship created successfully.\n\n" +
+                        `Total individual units: ${totalIndividualStock}`
+                    )
+                    : "Product created successfully.",
+
+                [
+                    {
+                        text: "OK",
+                        onPress: () => router.back(),
+                    },
+                ]
+            );
+
+        } catch (error: any) {
+
+            console.error(
+                "CREATE PRODUCT DIAGNOSTICS:",
+                {
+                    message: error?.message,
+                    code: error?.code,
+                    status: error?.response?.status,
+                    response: error?.response?.data,
+                    url: error?.config?.url,
+                    baseURL: error?.config?.baseURL,
+                    method: error?.config?.method,
+                }
+            );
+
+            const responseData =
+                error?.response?.data;
+
             const message =
                 typeof responseData === "string"
                     ? responseData
@@ -364,68 +566,115 @@ export default function CreateProduct() {
                       error?.message ||
                       "Failed to create product.";
 
-            Alert.alert("Create Product Failed", message);
+            Alert.alert(
+                "Create Product Failed",
+                message
+            );
+
         } finally {
             setSaving(false);
         }
     };
 
-    // ---- DERIVED VALUES ----
+    // ==========================================
+    // CALCULATIONS
+    // ==========================================
+
     const individualProfit =
-        Number(sellingPrice || 0) - Number(costPrice || 0);
+        Number(sellingPrice || 0) -
+        Number(costPrice || 0);
 
     const packProfit =
         Number(sellingPricePerPack || 0) -
-        Number(costPrice || 0) * Number(unitsPerPack || 0);
+        Number(costPrice || 0) *
+            Number(unitsPerPack || 0);
 
     const totalIndividualStock = isPack
-        ? Number(packQuantity || 0) * Number(unitsPerPack || 0)
+        ? Number(packQuantity || 0) *
+          Number(unitsPerPack || 0)
         : Number(quantityInStock || 0);
+
+    // ==========================================
+    // UI
+    // ==========================================
 
     return (
         <KeyboardAvoidingView
             style={styles.container}
-            behavior={Platform.OS === "ios" ? "padding" : undefined}
+            behavior={
+                Platform.OS === "ios"
+                    ? "padding"
+                    : undefined
+            }
         >
             <ScrollView
                 contentContainerStyle={styles.content}
                 keyboardShouldPersistTaps="handled"
             >
+
                 {/* HEADER */}
+
                 <View style={styles.header}>
-                    <Pressable onPress={() => router.back()}>
-                        <Text style={styles.back}>← Back</Text>
+                    <Pressable
+                        onPress={() => router.back()}
+                    >
+                        <Text style={styles.back}>
+                            ← Back
+                        </Text>
                     </Pressable>
-                    <Text style={styles.title}>Add Product</Text>
+
+                    <Text style={styles.title}>
+                        Add Product
+                    </Text>
+
                     <View style={{ width: 50 }} />
                 </View>
 
-                {/* ===== PARENT IMAGE ===== */}
+                {/* PARENT IMAGE */}
+
                 <View style={styles.imageCard}>
                     {selectedImage?.uri ? (
                         <Image
-                            source={{ uri: selectedImage.uri }}
+                            source={{
+                                uri: selectedImage.uri,
+                            }}
                             style={styles.image}
                         />
                     ) : (
                         <View style={styles.imagePlaceholder}>
-                            <Text style={styles.placeholderText}>No Image</Text>
+                            <Text style={styles.placeholderText}>
+                                No Image
+                            </Text>
                         </View>
                     )}
-                    <Pressable style={styles.imageButton} onPress={pickParentImage}>
+
+                    <Pressable
+                        style={styles.imageButton}
+                        onPress={() =>
+                            pickImage(setSelectedImage)
+                        }
+                    >
                         <Text style={styles.imageButtonText}>
-                            {selectedImage ? "Change Image" : "Choose Product Image"}
+                            {selectedImage
+                                ? "Change Image"
+                                : "Choose Product Image"}
                         </Text>
                     </Pressable>
                 </View>
 
-                {/* ===== PARENT INFO ===== */}
+                {/* PARENT INFORMATION */}
+
                 <View style={styles.card}>
                     <Text style={styles.sectionTitle}>
-                        {isPack ? "Pack / Box Product" : "Product Information"}
+                        {isPack
+                            ? "Pack / Box Product"
+                            : "Product Information"}
                     </Text>
 
-                    <Text style={styles.label}>Product Code *</Text>
+                    <Text style={styles.label}>
+                        Product Code *
+                    </Text>
+
                     <TextInput
                         style={styles.input}
                         value={productCode}
@@ -434,19 +683,21 @@ export default function CreateProduct() {
                         autoCapitalize="characters"
                     />
 
-                    <Text style={styles.label}>Product Name *</Text>
+                    <Text style={styles.label}>
+                        Product Name *
+                    </Text>
+
                     <TextInput
                         style={styles.input}
                         value={productName}
                         onChangeText={setProductName}
-                        placeholder={
-                            isPack
-                                ? "e.g. Coca Cola Carton (12x500ml)"
-                                : "e.g. Coca Cola 500ml"
-                        }
+                        placeholder="e.g. Coca Cola Carton"
                     />
 
-                    <Text style={styles.label}>Barcode</Text>
+                    <Text style={styles.label}>
+                        Barcode
+                    </Text>
+
                     <TextInput
                         style={styles.input}
                         value={barcode}
@@ -456,31 +707,44 @@ export default function CreateProduct() {
                     />
                 </View>
 
-                {/* ===== STOCK TYPE ===== */}
+                {/* STOCK CONFIGURATION */}
+
                 <View style={styles.card}>
-                    <Text style={styles.sectionTitle}>Stock Configuration</Text>
-                    <Text style={styles.label}>How is this product stocked?</Text>
+                    <Text style={styles.sectionTitle}>
+                        Stock Configuration
+                    </Text>
+
+                    <Text style={styles.label}>
+                        How is this product stocked?
+                    </Text>
 
                     <View style={styles.typeSelector}>
+
                         <Pressable
                             style={[
                                 styles.typeOption,
-                                !isPack && styles.typeOptionActive,
+                                !isPack &&
+                                    styles.typeOptionActive,
                             ]}
-                            onPress={() => setStockType("SingleUnit")}
+                            onPress={() =>
+                                setStockType("SingleUnit")
+                            }
                         >
                             <Text
                                 style={[
                                     styles.typeOptionText,
-                                    !isPack && styles.typeOptionTextActive,
+                                    !isPack &&
+                                        styles.typeOptionTextActive,
                                 ]}
                             >
                                 Single Unit
                             </Text>
+
                             <Text
                                 style={[
                                     styles.typeDescription,
-                                    !isPack && styles.typeDescriptionActive,
+                                    !isPack &&
+                                        styles.typeDescriptionActive,
                                 ]}
                             >
                                 Individual item only
@@ -490,32 +754,43 @@ export default function CreateProduct() {
                         <Pressable
                             style={[
                                 styles.typeOption,
-                                isPack && styles.typeOptionActive,
+                                isPack &&
+                                    styles.typeOptionActive,
                             ]}
-                            onPress={() => setStockType("Pack")}
+                            onPress={() =>
+                                setStockType("Pack")
+                            }
                         >
                             <Text
                                 style={[
                                     styles.typeOptionText,
-                                    isPack && styles.typeOptionTextActive,
+                                    isPack &&
+                                        styles.typeOptionTextActive,
                                 ]}
                             >
                                 Pack / Box
                             </Text>
+
                             <Text
                                 style={[
                                     styles.typeDescription,
-                                    isPack && styles.typeDescriptionActive,
+                                    isPack &&
+                                        styles.typeDescriptionActive,
                                 ]}
                             >
                                 Contains child units
                             </Text>
                         </Pressable>
+
                     </View>
 
                     {isPack ? (
                         <>
-                            <Text style={styles.label}>Units Per Pack *</Text>
+
+                            <Text style={styles.label}>
+                                Units Per Pack *
+                            </Text>
+
                             <TextInput
                                 style={styles.input}
                                 value={unitsPerPack}
@@ -523,14 +798,15 @@ export default function CreateProduct() {
                                 placeholder="e.g. 12"
                                 keyboardType="number-pad"
                             />
+
                             <Text style={styles.helperText}>
-                                Number of child units inside one pack. This will be
-                                the packaging relationship ratio.
+                                Number of individual units inside one pack.
                             </Text>
 
                             <Text style={styles.label}>
                                 Number of Packs in Stock *
                             </Text>
+
                             <TextInput
                                 style={styles.input}
                                 value={packQuantity}
@@ -541,20 +817,28 @@ export default function CreateProduct() {
 
                             <View style={styles.stockSummary}>
                                 <Text style={styles.stockSummaryLabel}>
-                                    Total individual units
+                                    Total Individual Units
                                 </Text>
+
                                 <Text style={styles.stockSummaryValue}>
-                                    {Number.isInteger(totalIndividualStock)
+                                    {Number.isSafeInteger(totalIndividualStock)
                                         ? totalIndividualStock
                                         : 0}
                                 </Text>
                             </View>
+
+                            <Text style={styles.helperText}>
+                                Automatically calculated from packs in stock × units per pack.
+                                This becomes the shared inventory for the parent and child products.
+                            </Text>
+
                         </>
                     ) : (
                         <>
                             <Text style={styles.label}>
                                 Individual Units in Stock
                             </Text>
+
                             <TextInput
                                 style={styles.input}
                                 value={quantityInStock}
@@ -566,27 +850,28 @@ export default function CreateProduct() {
                     )}
                 </View>
 
-                {/* ===== PARENT PRICING ===== */}
+                {/* PRICING */}
+
                 <View style={styles.card}>
-                    <Text style={styles.sectionTitle}>Pricing</Text>
+                    <Text style={styles.sectionTitle}>
+                        Pricing
+                    </Text>
 
                     <Text style={styles.label}>
                         Individual Selling Price *
                     </Text>
+
                     <TextInput
                         style={styles.input}
                         value={sellingPrice}
-                       onChangeText={(value) => {
-    setSellingPrice(value);
-    if (isPack) {
-        setChildSellingPrice(value);
-    }
-}}
+                        onChangeText={setSellingPrice}
                         placeholder="0.00"
                         keyboardType="decimal-pad"
                     />
+
                     <Text style={styles.helperText}>
                         Price charged when selling one individual item.
+                        This price is automatically assigned to the child product.
                     </Text>
 
                     {isPack && (
@@ -594,6 +879,7 @@ export default function CreateProduct() {
                             <Text style={styles.label}>
                                 Selling Price Per Pack *
                             </Text>
+
                             <TextInput
                                 style={styles.input}
                                 value={sellingPricePerPack}
@@ -601,13 +887,17 @@ export default function CreateProduct() {
                                 placeholder="0.00"
                                 keyboardType="decimal-pad"
                             />
+
                             <Text style={styles.helperText}>
                                 Price charged when selling one complete pack.
                             </Text>
                         </>
                     )}
 
-                    <Text style={styles.label}>Cost Price (Optional)</Text>
+                    <Text style={styles.label}>
+                        Cost Price Per Individual Unit (Optional)
+                    </Text>
+
                     <TextInput
                         style={styles.input}
                         value={costPrice}
@@ -615,12 +905,12 @@ export default function CreateProduct() {
                         placeholder="0.00"
                         keyboardType="decimal-pad"
                     />
-                    <Text style={styles.helperText}>
-                        Cost price per individual unit.
-                    </Text>
 
                     <View style={styles.profitBox}>
-                        <Text style={styles.profitLabel}>Individual Profit</Text>
+                        <Text style={styles.profitLabel}>
+                            Individual Profit
+                        </Text>
+
                         <Text style={styles.profitValue}>
                             ${individualProfit.toFixed(2)}
                         </Text>
@@ -628,7 +918,10 @@ export default function CreateProduct() {
 
                     {isPack && (
                         <View style={styles.profitBox}>
-                            <Text style={styles.profitLabel}>Pack Profit</Text>
+                            <Text style={styles.profitLabel}>
+                                Pack Profit
+                            </Text>
+
                             <Text style={styles.profitValue}>
                                 ${packProfit.toFixed(2)}
                             </Text>
@@ -636,24 +929,31 @@ export default function CreateProduct() {
                     )}
                 </View>
 
-                {/* ===== CHILD PRODUCT (only when Pack) ===== */}
+                {/* CHILD PRODUCT */}
+
                 {isPack && (
                     <>
                         <View style={styles.dividerCard}>
                             <Text style={styles.dividerTitle}>
-                                Child Product (the individual unit inside the pack)
+                                Child Product (Individual Unit)
                             </Text>
+
                             <Text style={styles.dividerSubtitle}>
-                                This product will be created from scratch and linked
-                                to the pack above.
+                                This individual product will be created automatically
+                                and linked to the parent pack.
+                                Its selling price, cost price and stock
+                                are inherited from the parent configuration.
                             </Text>
                         </View>
 
-                        {/* Child image */}
+                        {/* CHILD IMAGE */}
+
                         <View style={styles.imageCard}>
                             {childImage?.uri ? (
                                 <Image
-                                    source={{ uri: childImage.uri }}
+                                    source={{
+                                        uri: childImage.uri,
+                                    }}
                                     style={styles.image}
                                 />
                             ) : (
@@ -663,9 +963,12 @@ export default function CreateProduct() {
                                     </Text>
                                 </View>
                             )}
+
                             <Pressable
                                 style={styles.imageButton}
-                                onPress={pickChildImage}
+                                onPress={() =>
+                                    pickImage(setChildImage)
+                                }
                             >
                                 <Text style={styles.imageButtonText}>
                                     {childImage
@@ -675,13 +978,17 @@ export default function CreateProduct() {
                             </Pressable>
                         </View>
 
-                        {/* Child info */}
+                        {/* CHILD INFORMATION */}
+
                         <View style={styles.card}>
                             <Text style={styles.sectionTitle}>
                                 Child Product Information
                             </Text>
 
-                            <Text style={styles.label}>Child Product Code *</Text>
+                            <Text style={styles.label}>
+                                Child Product Code *
+                            </Text>
+
                             <TextInput
                                 style={styles.input}
                                 value={childCode}
@@ -690,15 +997,21 @@ export default function CreateProduct() {
                                 autoCapitalize="characters"
                             />
 
-                            <Text style={styles.label}>Child Product Name *</Text>
+                            <Text style={styles.label}>
+                                Child Product Name *
+                            </Text>
+
                             <TextInput
                                 style={styles.input}
                                 value={childName}
                                 onChangeText={setChildName}
-                                placeholder="e.g. Coca Cola 500ml (Single)"
+                                placeholder="e.g. Coca Cola 500ml"
                             />
 
-                            <Text style={styles.label}>Child Barcode</Text>
+                            <Text style={styles.label}>
+                                Child Barcode
+                            </Text>
+
                             <TextInput
                                 style={styles.input}
                                 value={childBarcode}
@@ -706,56 +1019,18 @@ export default function CreateProduct() {
                                 placeholder="Optional barcode"
                                 keyboardType="numeric"
                             />
-                        </View>
-
-                        {/* Child pricing + stock */}
-                        <View style={styles.card}>
-                            <Text style={styles.sectionTitle}>
-                                Child Pricing & Stock
-                            </Text>
-
-                            <Text style={styles.label}>
-                                Child Selling Price *
-                            </Text>
-                            <TextInput
-                                style={styles.input}
-                                value={childSellingPrice}
-                                onChangeText={setChildSellingPrice}
-                                placeholder="0.00"
-                                keyboardType="decimal-pad"
-                            />
-
-                            <Text style={styles.label}>
-                                Child Cost Price (Optional)
-                            </Text>
-                            <TextInput
-                                style={styles.input}
-                                value={childCostPrice}
-                                onChangeText={setChildCostPrice}
-                                placeholder="0.00"
-                                keyboardType="decimal-pad"
-                            />
-
-                            <Text style={styles.label}>
-                                Child Units in Stock *
-                            </Text>
-                            <TextInput
-                                style={styles.input}
-                                value={childStock}
-                                onChangeText={setChildStock}
-                                placeholder="0"
-                                keyboardType="number-pad"
-                            />
 
                             <View style={styles.statusRow}>
                                 <View>
                                     <Text style={styles.statusTitle}>
                                         Child Product Active
                                     </Text>
+
                                     <Text style={styles.statusDescription}>
                                         Active child products can be sold.
                                     </Text>
                                 </View>
+
                                 <Switch
                                     value={childIsActive}
                                     onValueChange={setChildIsActive}
@@ -765,24 +1040,36 @@ export default function CreateProduct() {
                     </>
                 )}
 
-                {/* ===== PARENT STATUS ===== */}
+                {/* PARENT STATUS */}
+
                 <View style={styles.card}>
                     <View style={styles.statusRow}>
                         <View>
                             <Text style={styles.statusTitle}>
-                                {isPack ? "Pack Product Active" : "Product Active"}
+                                {isPack
+                                    ? "Pack Product Active"
+                                    : "Product Active"}
                             </Text>
+
                             <Text style={styles.statusDescription}>
                                 Active products can be sold.
                             </Text>
                         </View>
-                        <Switch value={isActive} onValueChange={setIsActive} />
+
+                        <Switch
+                            value={isActive}
+                            onValueChange={setIsActive}
+                        />
                     </View>
                 </View>
 
-                {/* ===== CREATE ===== */}
+                {/* CREATE BUTTON */}
+
                 <Pressable
-                    style={[styles.createButton, saving && styles.disabled]}
+                    style={[
+                        styles.createButton,
+                        saving && styles.disabled,
+                    ]}
                     onPress={createProduct}
                     disabled={saving}
                 >
@@ -796,6 +1083,7 @@ export default function CreateProduct() {
                         </Text>
                     )}
                 </Pressable>
+
             </ScrollView>
         </KeyboardAvoidingView>
     );
