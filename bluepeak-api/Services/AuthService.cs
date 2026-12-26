@@ -49,6 +49,14 @@ public async Task<LoginResponseDto?> LoginAsync(LoginRequestDto request)
         .ToListAsync();
 
     var legacyMatches = new List<int>();
+    Console.WriteLine(
+    $"[AUTH DEBUG] Legacy accounts checked: {legacyUsers.Count}");
+
+Console.WriteLine(
+    $"[AUTH DEBUG] Legacy password matches: {legacyMatches.Count}");
+
+Console.WriteLine(
+    $"[AUTH DEBUG] Existing fingerprint match: {user != null}");
 
     foreach (var legacyUser in legacyUsers)
     {
@@ -80,15 +88,20 @@ public async Task<LoginResponseDto?> LoginAsync(LoginRequestDto request)
         // Assign fingerprint.
         user.PasswordFingerprint = fingerprint;
 
-        try
-        {
-            await _context.SaveChangesAsync();
-        }
-        catch (DbUpdateException)
-        {
-            // Another request may have migrated this account.
-            return null;
-        }
+       try
+{
+    await _context.SaveChangesAsync();
+
+    Console.WriteLine(
+        $"[AUTH DEBUG] Fingerprint migrated for UserId: {user.UserId}");
+}
+catch (DbUpdateException ex)
+{
+    Console.WriteLine(
+        $"[AUTH DEBUG] Fingerprint migration failed: {ex.Message}");
+
+    return null;
+}
     }
     else
     {
