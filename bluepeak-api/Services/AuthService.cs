@@ -25,143 +25,118 @@ public class AuthService : IAuthService
         _context = context;
     }
 
-    public async Task<LoginResponseDto?> LoginAsync(LoginRequestDto request)
-    {
-        if (string.IsNullOrWhiteSpace(request.Password))
-            return null;
-
-        var fingerprint = _passwordService.GenerateFingerprint(request.Password);
-
-        User? user;
-
-        // TEMPORARY MIGRATION:
-        // Existing accounts may not have password fingerprints.
-        var migrationRequired = await _context.Users
-            .AsNoTracking()
-            .AnyAsync(u => u.PasswordFingerprint == null ||
-                           u.PasswordFingerprint == "");
-
-        if (migrationRequired)
-        {
-            // Load existing accounts to identify the password owner.
-            var users = await _context.Users
-                .Include(u => u.Role)
-                .Include(u => u.Organisation)
-                .ToListAsync();
-
-            Console.WriteLine(
-                $"[AUTH MIGRATION] Total accounts checked: {users.Count}");
-
-            // Verify the entered password against existing BCrypt hashes.
-            var matchingUsers = users
-                .Where(u => _passwordService.VerifyPassword(
-                    request.Password,
-                    u.PasswordHash))
-                .Take(2)
-                .ToList();
-
-            Console.WriteLine(
-                $"[AUTH MIGRATION] Matching accounts: {matchingUsers.Count}");
-
-            // Passwords must identify exactly one account.
-            if (matchingUsers.Count == 0)
-            {
-                Console.WriteLine(
-                    "[AUTH MIGRATION] No account matched the supplied password.");
-                return null;
-            }
-
-           if (matchingUsers.Count > 1)
+public async Task<LoginResponseDto?> LoginAsync(LoginRequestDto request)
 {
-    Console.WriteLine(
-        "[AUTH MIGRATION] Multiple accounts matched:");
+    if (string.IsNullOrWhiteSpace(request.Password))
+        return null;
 
-    foreach (var matchedUser in matchingUsers)
+    var fingerprint = _passwordService.GenerateFingerprint(request.Password);
+
+    // Find an existing account using the indexed fingerprint.
+    var user = await _userRepository
+        .GetByPasswordFingerprintAsync(fingerprint);
+
+    // While legacy accounts exist, check them for duplicate passwords.
+    var legacyUsers = await _context.Users
+        .AsNoTracking()
+        .Where(u => u.PasswordFingerprint == null ||
+                    u.PasswordFingerprint == "")
+        .Select(u => new
+        {
+            u.UserId,
+            u.PasswordHash
+        })
+        .ToListAsync();
+
+    var legacyMatches = new List<int>();
+
+    foreach (var legacyUser in legacyUsers)
     {
-        Console.WriteLine(
-            $"UserId: {matchedUser.UserId}, " +
-            $"Username: {matchedUser.Username}, " +
-            $"OrganisationId: {matchedUser.OrganisationId}");
+        if (_passwordService.VerifyPassword(
+                request.Password,
+                legacyUser.PasswordHash))
+        {
+            legacyMatches.Add(legacyUser.UserId);
+        }
     }
 
-    Console.WriteLine(
-        "[AUTH MIGRATION] Login rejected because passwords are not unique.");
+    // Reject duplicate passwords across legacy and migrated accounts.
+    if (legacyMatches.Count > 0)
+    {
+        if (user != null || legacyMatches.Count > 1)
+            return null;
 
-    return null;
+        // Exactly one legacy account matched.
+        var legacyUserId = legacyMatches[0];
+
+        user = await _context.Users
+            .Include(u => u.Role)
+            .Include(u => u.Organisation)
+            .FirstOrDefaultAsync(u => u.UserId == legacyUserId);
+
+        if (user == null)
+            return null;
+
+        // Assign fingerprint.
+        user.PasswordFingerprint = fingerprint;
+
+        try
+        {
+            await _context.SaveChangesAsync();
+        }
+        catch (DbUpdateException)
+        {
+            // Another request may have migrated this account.
+            return null;
+        }
+    }
+    else
+    {
+        // No legacy account matched.
+        if (user == null)
+            return null;
+
+        if (!_passwordService.VerifyPassword(
+                request.Password,
+                user.PasswordHash))
+            return null;
+    }
+
+    // Validate account.
+    if (!user.IsActive)
+        return null;
+
+    if (user.Organisation == null ||
+        !user.Organisation.IsActive)
+        return null;
+
+    // Retrieve permissions.
+    var permissions = await _userRepository
+        .GetUserPermissionsAsync(user.UserId);
+
+    return new LoginResponseDto
+    {
+        UserId = user.UserId,
+        Username = user.Username,
+        FullName = $"{user.FirstName} {user.LastName}",
+        Role = user.Role?.RoleName ?? "",
+
+        Token = _tokenService.GenerateToken(user),
+
+        Expiry = DateTime.UtcNow.AddHours(12),
+
+        Permissions = permissions,
+
+        OrganisationId = user.OrganisationId,
+        OrganisationName = user.Organisation.Name,
+        OrganisationCode = user.Organisation.OrganisationCode,
+
+        OrganisationAddress = user.Organisation.Address,
+        OrganisationPhoneNumber = user.Organisation.PhoneNumber,
+        OrganisationEmail = user.Organisation.Email,
+        OrganisationLogoUrl = user.Organisation.LogoUrl
+    };
 }
-
-            user = matchingUsers[0];
-
-            // Assign the fingerprint to the existing account if missing,
-            // otherwise verify it matches.
-            if (string.IsNullOrWhiteSpace(user.PasswordFingerprint))
-            {
-                user.PasswordFingerprint = fingerprint;
-
-                Console.WriteLine(
-                    $"[AUTH MIGRATION] Migrating account ID: {user.UserId}");
-
-                await _context.SaveChangesAsync();
-
-                Console.WriteLine(
-                    "[AUTH MIGRATION] Fingerprint saved successfully.");
-            }
-            else if (user.PasswordFingerprint != fingerprint)
-            {
-                return null;
-            }
-        }
-        else
-        {
-            // Normal password-only authentication.
-            user = await _userRepository
-                .GetByPasswordFingerprintAsync(fingerprint);
-
-            if (user == null)
-                return null;
-
-            if (!_passwordService.VerifyPassword(
-                    request.Password,
-                    user.PasswordHash))
-            {
-                return null;
-            }
-        }
-
-        // Account validation.
-        if (!user.IsActive)
-            return null;
-
-        if (user.Organisation == null || !user.Organisation.IsActive)
-            return null;
-
-        var permissions = await _userRepository
-            .GetUserPermissionsAsync(user.UserId);
-
-        return new LoginResponseDto
-        {
-            UserId = user.UserId,
-            Username = user.Username,
-            FullName = $"{user.FirstName} {user.LastName}",
-            Role = user.Role?.RoleName ?? "",
-
-            Token = _tokenService.GenerateToken(user),
-
-            Expiry = DateTime.UtcNow.AddHours(12),
-
-            Permissions = permissions,
-
-            OrganisationId = user.OrganisationId,
-            OrganisationName = user.Organisation.Name,
-            OrganisationCode = user.Organisation.OrganisationCode,
-
-            OrganisationAddress = user.Organisation.Address,
-            OrganisationPhoneNumber = user.Organisation.PhoneNumber,
-            OrganisationEmail = user.Organisation.Email,
-            OrganisationLogoUrl = user.Organisation.LogoUrl
-        };
-    }
-
     public async Task<bool> RegisterAsync(RegisterUserDto request)
     {
         // Preserve existing Coldstone registration behaviour.
