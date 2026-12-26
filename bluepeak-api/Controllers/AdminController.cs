@@ -38,6 +38,26 @@ public async Task<IActionResult> UpdateUserPassword(
     });
 }
 
+[HttpGet("sales/product-performance")]
+public async Task<IActionResult> GetProductSalesPerformance(
+    [FromQuery] DateTime fromDate,
+    [FromQuery] DateTime toDate)
+{
+    if (fromDate > toDate)
+    {
+        return BadRequest(new
+        {
+            message = "From date cannot be after to date."
+        });
+    }
+
+    var result = await _service.GetProductSalesAnalyticsAsync(
+        fromDate,
+        toDate);
+
+    return Ok(result);
+}
+
     [HttpGet("sales")]
 public async Task<IActionResult> GetSales()
 {

@@ -19,5 +19,9 @@ Task UpdateUserPermissionsAsync(
     int userId,
     List<int> permissionIds
 );
+
+Task<ProductSalesAnalyticsDto> GetProductSalesAnalyticsAsync(
+    DateTime fromDate,
+    DateTime toDate);
     Task CreateUserAsync(CreateUserDto dto);
 }

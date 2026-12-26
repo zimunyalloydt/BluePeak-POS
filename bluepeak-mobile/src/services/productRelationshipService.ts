@@ -38,7 +38,7 @@ export async function getAllProductRelationships():
     Promise<ProductRelationship[]> {
 
     const response = await api.get<ProductRelationship[]>(
-        "/api/product-relationships"
+        "/product-relationships"
     );
 
     if (!Array.isArray(response.data)) {
@@ -64,7 +64,7 @@ export async function getProductRelationships(
     }
 
     const response = await api.get<ProductRelationship[]>(
-        `/api/product-relationships/product/${productId}`
+        `/product-relationships/product/${productId}`
     );
 
     if (!Array.isArray(response.data)) {
@@ -115,7 +115,7 @@ export async function createProductRelationship(
     }
 
     const response = await api.post<ProductRelationship>(
-        "/api/product-relationships",
+        "/product-relationships",
         data
     );
 

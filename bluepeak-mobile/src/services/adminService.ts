@@ -57,3 +57,20 @@ export async function getAdminSaleDetails(saleId: number) {
 
     return data;
 }
+
+export async function getAdminProductSalesPerformance(
+    fromDate: string,
+    toDate: string
+) {
+    const { data } = await api.get(
+        "/admin/sales/product-performance",
+        {
+            params: {
+                fromDate,
+                toDate,
+            },
+        }
+    );
+
+    return data;
+}

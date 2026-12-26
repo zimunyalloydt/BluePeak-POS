@@ -41,6 +41,351 @@ public class AdminRepository : IAdminRepository
         return user;
     }
 
+
+public async Task<ProductSalesAnalyticsDto> GetProductSalesAnalyticsAsync(
+    DateTime fromDate,
+    DateTime toDate)
+{
+    var organisationId = CurrentOrganisationId;
+
+    // Convert Zimbabwe calendar dates into UTC boundaries.
+    var harareTimeZone =
+        TimeZoneInfo.FindSystemTimeZoneById("Africa/Harare");
+
+    var localStart = DateTime.SpecifyKind(
+        fromDate.Date,
+        DateTimeKind.Unspecified);
+
+    var localEnd = DateTime.SpecifyKind(
+        toDate.Date.AddDays(1),
+        DateTimeKind.Unspecified);
+
+    var utcStart = TimeZoneInfo.ConvertTimeToUtc(
+        localStart,
+        harareTimeZone);
+
+    var utcEnd = TimeZoneInfo.ConvertTimeToUtc(
+        localEnd,
+        harareTimeZone);
+
+    // Load active products belonging to this organisation.
+    var products = await _context.Products
+        .Where(p =>
+            p.OrganisationId == organisationId &&
+            p.IsActive)
+        .Select(p => new
+        {
+            p.ProductId,
+            p.ProductCode,
+            p.ProductName
+        })
+        .ToListAsync();
+
+    // Load sale items within the selected period.
+    var saleItems = await _context.SaleItems
+        .Where(i =>
+            i.Sale != null &&
+            i.Sale.OrganisationId == organisationId &&
+            i.Sale.SaleDate >= utcStart &&
+            i.Sale.SaleDate < utcEnd)
+        .Select(i => new
+        {
+            i.SaleItemId,
+            i.SaleId,
+            i.ProductId,
+            i.ProductNameAtSale,
+            i.Quantity,
+            i.SaleUnitType,
+            i.StockQuantity,
+            i.UnitsPerPackAtSale,
+            i.Total,
+            SaleDate = i.Sale!.SaleDate
+        })
+        .ToListAsync();
+
+    // Load only refunds belonging to completed refund requests.
+    var refundItems = await _context.RefundItems
+        .Where(r =>
+            r.Refund != null &&
+            r.Refund.RefundRequest != null &&
+            r.Refund.RefundRequest.Status == "Completed" &&
+            r.Refund.Sale != null &&
+            r.Refund.Sale.OrganisationId == organisationId &&
+            r.Refund.Sale.SaleDate >= utcStart &&
+            r.Refund.Sale.SaleDate < utcEnd)
+        .Select(r => new
+        {
+            r.SaleItemId,
+            r.ProductId,
+            r.Quantity,
+            r.SaleUnitType,
+            r.StockQuantity,
+            r.UnitsPerPackAtSale,
+            r.Total,
+            SaleId = r.Refund!.SaleId,
+            SaleDate = r.Refund.Sale!.SaleDate
+        })
+        .ToListAsync();
+
+    var results = new List<ProductSalesPerformanceDto>();
+
+    foreach (var product in products)
+    {
+        var productSales = saleItems
+            .Where(i => i.ProductId == product.ProductId)
+            .ToList();
+
+        var productRefunds = refundItems
+            .Where(r => r.ProductId == product.ProductId)
+            .ToList();
+
+        var packsSold = productSales
+            .Where(i => i.SaleUnitType == "Pack")
+            .Sum(i => i.Quantity);
+
+        var individualUnitsSold = productSales
+            .Where(i => i.SaleUnitType == "SingleUnit")
+            .Sum(i => i.Quantity);
+
+        var packsRefunded = productRefunds
+            .Where(r => r.SaleUnitType == "Pack")
+            .Sum(r => r.Quantity);
+
+        var individualUnitsRefunded = productRefunds
+            .Where(r => r.SaleUnitType == "SingleUnit")
+            .Sum(r => r.Quantity);
+
+        // StockQuantity represents the actual individual units
+        // deducted or restored, including pack conversions.
+        var grossUnits = productSales.Sum(i =>
+            i.StockQuantity > 0
+                ? i.StockQuantity
+                : i.SaleUnitType == "Pack"
+                    ? i.Quantity * Math.Max(1, i.UnitsPerPackAtSale)
+                    : i.Quantity);
+
+       var refundedUnits = productRefunds.Sum(r =>
+    r.StockQuantity > 0
+        ? r.StockQuantity
+        : r.SaleUnitType == "Pack"
+            ? r.Quantity * Math.Max(1, r.UnitsPerPackAtSale)
+            : r.Quantity);
+
+        var grossRevenue = productSales.Sum(i => i.Total);
+        var refundedRevenue = productRefunds.Sum(r => r.Total);
+
+        var productName = productSales
+            .OrderByDescending(i => i.SaleItemId)
+            .Select(i => i.ProductNameAtSale)
+            .FirstOrDefault();
+
+        results.Add(new ProductSalesPerformanceDto
+        {
+            ProductId = product.ProductId,
+            ProductCode = product.ProductCode ?? "",
+            ProductName = string.IsNullOrWhiteSpace(productName)
+                ? product.ProductName
+                : productName,
+
+            PacksSold = packsSold,
+            IndividualUnitsSold = individualUnitsSold,
+
+            GrossUnitsSold = grossUnits,
+            RefundedUnits = refundedUnits,
+            NetUnitsSold = Math.Max(0, grossUnits - refundedUnits),
+
+            PacksRefunded = packsRefunded,
+            IndividualUnitsRefunded = individualUnitsRefunded,
+
+            GrossRevenue = grossRevenue,
+            RefundedRevenue = refundedRevenue,
+            NetRevenue = grossRevenue - refundedRevenue,
+
+            TransactionCount = productSales
+                .Select(i => i.SaleId)
+                .Distinct()
+                .Count()
+        });
+    }
+
+    // Rank by net individual units sold.
+    var rankedProducts = results
+        .OrderByDescending(p => p.NetUnitsSold)
+        .ThenByDescending(p => p.NetRevenue)
+        .ToList();
+
+    for (var i = 0; i < rankedProducts.Count; i++)
+    {
+        rankedProducts[i].Rank = i + 1;
+    }
+
+    var totalGrossUnits = results.Sum(p => p.GrossUnitsSold);
+    var totalRefundedUnits = results.Sum(p => p.RefundedUnits);
+
+// Load sales for the selected reporting period.
+var trendSales = await _context.Sales
+    .Where(s =>
+        s.OrganisationId == organisationId &&
+        s.SaleDate >= utcStart &&
+        s.SaleDate < utcEnd)
+    .Select(s => new
+    {
+        s.SaleId,
+        s.SaleDate,
+        s.Total
+    })
+    .ToListAsync();
+
+// Calculate completed refunds against their original sales.
+var trendRefunds = await _context.Refunds
+    .Where(r =>
+        r.RefundRequest != null &&
+        r.RefundRequest.Status == "Completed" &&
+        r.Sale != null &&
+        r.Sale.OrganisationId == organisationId &&
+        r.Sale.SaleDate >= utcStart &&
+        r.Sale.SaleDate < utcEnd)
+    .GroupBy(r => r.SaleId)
+    .Select(g => new
+    {
+        SaleId = g.Key,
+        Amount = g.Sum(r => r.Amount)
+    })
+    .ToListAsync();
+
+var refundBySale = trendRefunds.ToDictionary(
+    r => r.SaleId,
+    r => r.Amount);
+
+// Determine the chart interval.
+var rangeDays = (toDate.Date - fromDate.Date).Days + 1;
+
+var interval = rangeDays == 1
+    ? "hour"
+    : rangeDays <= 31
+        ? "day"
+        : rangeDays <= 180
+            ? "week"
+            : "month";
+
+// Convert each sale into a Zimbabwe local reporting period.
+
+var trendData = trendSales.Select(s =>
+{
+    var localDate = TimeZoneInfo.ConvertTimeFromUtc(
+        DateTime.SpecifyKind(s.SaleDate, DateTimeKind.Utc),
+        harareTimeZone);
+
+    var period = interval switch
+    {
+        "hour" => localDate.ToString("yyyy-MM-dd HH:00"),
+        "day" => localDate.ToString("yyyy-MM-dd"),
+        "week" => GetWeekStart(localDate).ToString("yyyy-MM-dd"),
+        _ => new DateTime(
+            localDate.Year,
+            localDate.Month,
+            1).ToString("yyyy-MM-dd")
+    };
+
+    var refunded = refundBySale.TryGetValue(
+        s.SaleId,
+        out var amount)
+        ? amount
+        : 0m;
+
+    return new
+    {
+        Period = period,
+        Revenue = s.Total - refunded,
+        s.SaleId
+    };
+}).ToList();
+
+var trendUnits = saleItems
+    .Select(i =>
+    {
+        var localDate = TimeZoneInfo.ConvertTimeFromUtc(
+            DateTime.SpecifyKind(i.SaleDate, DateTimeKind.Utc),
+            harareTimeZone);
+
+        var period = interval switch
+        {
+            "hour" => localDate.ToString("yyyy-MM-dd HH:00"),
+            "day" => localDate.ToString("yyyy-MM-dd"),
+            "week" => GetWeekStart(localDate).ToString("yyyy-MM-dd"),
+            _ => new DateTime(
+                localDate.Year,
+                localDate.Month,
+                1).ToString("yyyy-MM-dd")
+        };
+
+        return new
+        {
+            Period = period,
+            Units = i.StockQuantity > 0
+                ? i.StockQuantity
+                : i.SaleUnitType == "Pack"
+                    ? i.Quantity * Math.Max(1, i.UnitsPerPackAtSale)
+                    : i.Quantity
+        };
+    })
+    .GroupBy(x => x.Period)
+    .ToDictionary(
+        g => g.Key,
+        g => g.Sum(x => x.Units));
+
+var trendGroups = trendData
+    .GroupBy(x => x.Period)
+    .ToDictionary(
+        g => g.Key,
+        g => new SalesTrendPointDto
+        {
+            Period = g.Key,
+            Revenue = g.Sum(x => x.Revenue),
+            Transactions = g.Select(x => x.SaleId).Distinct().Count(),
+            UnitsSold = trendUnits.TryGetValue(g.Key, out var units)
+                ? units
+                : 0
+        });
+var trend = new SalesTrendDto
+{
+    Interval = interval,
+    Points = trendGroups.Values
+    .OrderBy(x => x.Period)
+    .ToList()
+};
+    return new ProductSalesAnalyticsDto
+    {
+        TotalProducts = results.Count,
+        Trend = trend,
+
+        TotalUnitsSold = Math.Max(
+            0,
+            totalGrossUnits - totalRefundedUnits),
+
+        TotalPacksSold = results.Sum(p => p.PacksSold),
+
+        TotalIndividualUnitsSold =
+            results.Sum(p => p.IndividualUnitsSold),
+
+        GrossRevenue = results.Sum(p => p.GrossRevenue),
+
+        RefundedRevenue = results.Sum(p => p.RefundedRevenue),
+
+        NetRevenue = results.Sum(p => p.NetRevenue),
+
+        BestSellingProduct = rankedProducts
+            .FirstOrDefault(p => p.NetUnitsSold > 0),
+
+        LeastSellingProduct = rankedProducts
+            .Where(p => p.NetUnitsSold >= 0)
+            .OrderBy(p => p.NetUnitsSold)
+            .ThenBy(p => p.NetRevenue)
+            .FirstOrDefault(),
+
+        Products = rankedProducts
+    };
+}
     public async Task<DashboardDto> GetDashboardAsync()
     {
         var organisationId = CurrentOrganisationId;
@@ -341,5 +686,11 @@ public async Task UpdateUserPasswordAsync(
                     * i.Quantity
             }).ToList()
         };
+    }
+
+    private static DateTime GetWeekStart(DateTime date)
+    {
+        var difference = ((int)date.DayOfWeek + 6) % 7;
+        return date.Date.AddDays(-difference);
     }
 }

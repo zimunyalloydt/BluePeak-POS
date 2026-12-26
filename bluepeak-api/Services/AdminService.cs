@@ -59,5 +59,16 @@ public Task UpdateUserPermissionsAsync(
         userId,
         permissionIds);
 }
+
+public Task<ProductSalesAnalyticsDto> GetProductSalesAnalyticsAsync(
+    DateTime fromDate,
+    DateTime toDate)
+{
+    return _repository.GetProductSalesAnalyticsAsync(
+        fromDate,
+        toDate);
+}
+    
+
     
 }
