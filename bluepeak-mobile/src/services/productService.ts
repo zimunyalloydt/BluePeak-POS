@@ -21,6 +21,7 @@ export interface Product {
   unitsPerPack: number;
 
   quantityInStock: number;
+  availableQuantity: number;
 
   // Shared stock ownership
   stockProductId: number;
@@ -126,6 +127,11 @@ function normaliseProducts(products: Product[]): Product[] {
 
       stockQuantityInStock: quantity,
       quantityInStock: quantity,
+
+      // Calculated server availability includes convertible parent stock.
+      availableQuantity: Number(
+        product.availableQuantity ?? quantity
+      ),
 
       sellingPrice: Number(product.sellingPrice) || 0,
       sellingPricePerPack:

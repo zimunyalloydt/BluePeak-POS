@@ -11,16 +11,6 @@ const organisationDatabases = new Map<number, OrganisationDatabase>();
 
 let activeOrganisationId: number | null = null;
 
-/**
- * Select the database belonging to an organisation.
- *
- * Existing organisation 1 data remains in bluepeak.db.
- * Other organisations use separate database files.
- *
- * Connections are retained when switching organisations so
- * an in-progress operation cannot accidentally close another
- * organisation's database connection.
- */
 export async function setActiveOrganisation(
     organisationId: number
 ): Promise<void> {
@@ -38,16 +28,10 @@ export async function setActiveOrganisation(
     );
 }
 
-/**
- * Return the currently selected organisation ID.
- */
 export function getActiveOrganisationId(): number | null {
     return activeOrganisationId;
 }
 
-/**
- * Open or reuse the SQLite connection for the active organisation.
- */
 export function getDatabase(
     requestedOrganisationId?: number
 ): Promise<SQLite.SQLiteDatabase> {
@@ -84,7 +68,6 @@ export function getDatabase(
             `Opening ${databaseName} for organisation ${organisationId}.`
         );
 
-        // Allow a failed connection attempt to be retried.
         void entry.databasePromise.catch(() => {
             if (organisationDatabases.get(organisationId) === entry) {
                 organisationDatabases.delete(organisationId);
@@ -119,6 +102,39 @@ export async function initializeLocalDatabase(): Promise<void> {
             updatedAt TEXT
         );
 
+        CREATE TABLE IF NOT EXISTS product_relationships (
+            productRelationshipId INTEGER PRIMARY KEY NOT NULL,
+            parentProductId INTEGER NOT NULL,
+            childProductId INTEGER NOT NULL,
+            unitsPerParent INTEGER NOT NULL,
+            isActive INTEGER NOT NULL DEFAULT 1,
+            updatedAt TEXT NOT NULL
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_relationship_child
+            ON product_relationships(childProductId);
+
+        CREATE INDEX IF NOT EXISTS idx_relationship_parent
+            ON product_relationships(parentProductId);
+
+        CREATE TABLE IF NOT EXISTS offline_stock_conversions (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            localSaleId TEXT NOT NULL,
+            parentProductId INTEGER NOT NULL,
+            childProductId INTEGER NOT NULL,
+            parentQuantity INTEGER NOT NULL,
+            unitsPerPack INTEGER NOT NULL,
+            unitsPerParent INTEGER NOT NULL,
+            childQuantity INTEGER NOT NULL,
+            createdAt TEXT NOT NULL
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_offline_conversion_sale
+            ON offline_stock_conversions(localSaleId);
+
+        CREATE INDEX IF NOT EXISTS idx_offline_conversion_child
+            ON offline_stock_conversions(childProductId);
+
         CREATE TABLE IF NOT EXISTS sales (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             localSaleId TEXT NOT NULL UNIQUE,
@@ -137,23 +153,23 @@ export async function initializeLocalDatabase(): Promise<void> {
             syncStatus TEXT NOT NULL DEFAULT 'pending'
         );
 
-      CREATE TABLE IF NOT EXISTS sale_items (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    localSaleId TEXT NOT NULL,
-    productId INTEGER NOT NULL,
-    stockProductIdAtSale INTEGER,
-    productName TEXT NOT NULL,
-    quantity REAL NOT NULL,
-    unitPrice REAL NOT NULL,
-    costPrice REAL NOT NULL,
-    total REAL NOT NULL DEFAULT 0,
-    saleUnitType TEXT NOT NULL DEFAULT 'SingleUnit',
-    unitsPerPackAtSale INTEGER NOT NULL DEFAULT 1,
-    stockQuantity REAL NOT NULL DEFAULT 0,
-    FOREIGN KEY (localSaleId)
-        REFERENCES sales(localSaleId)
-        ON DELETE CASCADE
-);
+        CREATE TABLE IF NOT EXISTS sale_items (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            localSaleId TEXT NOT NULL,
+            productId INTEGER NOT NULL,
+            stockProductIdAtSale INTEGER,
+            productName TEXT NOT NULL,
+            quantity REAL NOT NULL,
+            unitPrice REAL NOT NULL,
+            costPrice REAL NOT NULL,
+            total REAL NOT NULL DEFAULT 0,
+            saleUnitType TEXT NOT NULL DEFAULT 'SingleUnit',
+            unitsPerPackAtSale INTEGER NOT NULL DEFAULT 1,
+            stockQuantity REAL NOT NULL DEFAULT 0,
+            FOREIGN KEY (localSaleId)
+                REFERENCES sales(localSaleId)
+                ON DELETE CASCADE
+        );
 
         CREATE TABLE IF NOT EXISTS sync_queue (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -182,7 +198,6 @@ export async function initializeLocalDatabase(): Promise<void> {
     // DATABASE MIGRATIONS — SALES
     // ---------------------------------------------------------
 
-    // Read the sales columns after creating the table.
     const salesColumns = await db.getAllAsync<{ name: string }>(
         "PRAGMA table_info(sales);"
     );
@@ -197,10 +212,9 @@ export async function initializeLocalDatabase(): Promise<void> {
             ADD COLUMN changeGiven REAL NOT NULL DEFAULT 0;
         `);
 
-        console.log("🛠️ Database migration: added sales.changeGiven");
+        console.log("Database migration: added sales.changeGiven");
     }
 
-    // Read the columns again because the schema might have changed.
     const updatedSalesColumns = await db.getAllAsync<{ name: string }>(
         "PRAGMA table_info(sales);"
     );
@@ -215,7 +229,7 @@ export async function initializeLocalDatabase(): Promise<void> {
             ADD COLUMN receiptToken TEXT;
         `);
 
-        console.log("🛠️ Database migration: added sales.receiptToken");
+        console.log("Database migration: added sales.receiptToken");
     }
 
     // ---------------------------------------------------------
@@ -236,7 +250,7 @@ export async function initializeLocalDatabase(): Promise<void> {
             ADD COLUMN total REAL NOT NULL DEFAULT 0;
         `);
 
-        console.log("🛠️ Database migration: added sale_items.total");
+        console.log("Database migration: added sale_items.total");
     }
 
     const updatedSaleItemsColumns = await db.getAllAsync<{
@@ -254,7 +268,7 @@ export async function initializeLocalDatabase(): Promise<void> {
         `);
 
         console.log(
-            "Migration: added sale_items.stockProductIdAtSale"
+            "Database migration: added sale_items.stockProductIdAtSale"
         );
     }
 
@@ -291,16 +305,14 @@ export async function initializeLocalDatabase(): Promise<void> {
         `);
     }
 
-    // Existing sales were all recorded as individual units.
-// Preserve their original stock quantities.
-await db.execAsync(`
-    UPDATE sale_items
-    SET stockQuantity = quantity
-    WHERE stockQuantity = 0;
-`);
+    await db.execAsync(`
+        UPDATE sale_items
+        SET stockQuantity = quantity
+        WHERE stockQuantity = 0;
+    `);
 
     // ---------------------------------------------------------
-    // DATABASE MIGRATIONS — PRODUCTS (pack conversion)
+    // DATABASE MIGRATIONS — PRODUCTS
     // ---------------------------------------------------------
 
     const productColumns = await db.getAllAsync<{
@@ -318,7 +330,7 @@ await db.execAsync(`
         `);
 
         console.log(
-            "🛠️ Database migration: added products.sellingPricePerPack"
+            "Database migration: added products.sellingPricePerPack"
         );
     }
 
@@ -333,7 +345,7 @@ await db.execAsync(`
         `);
 
         console.log(
-            "🛠️ Database migration: added products.stockType"
+            "Database migration: added products.stockType"
         );
     }
 
@@ -342,122 +354,455 @@ await db.execAsync(`
     );
 
     // ---------------------------------------------------------
-// DATABASE MIGRATION — ALLOW NULL PRODUCT COST PRICE
-// ---------------------------------------------------------
+    // DATABASE MIGRATION — ALLOW NULL PRODUCT COST PRICE
+    // ---------------------------------------------------------
 
-const currentProductColumns = await db.getAllAsync<{
-    name: string;
-    notnull: number;
-}>("PRAGMA table_info(products);");
+    const currentProductColumns = await db.getAllAsync<{
+        name: string;
+        notnull: number;
+    }>("PRAGMA table_info(products);");
 
-const costPriceColumn = currentProductColumns.find(
-    (column) => column.name === "costPrice"
-);
-
-if (costPriceColumn?.notnull === 1) {
-    console.log(
-        "🛠️ Migrating products.costPrice to allow NULL..."
+    const costPriceColumn = currentProductColumns.find(
+        (column) => column.name === "costPrice"
     );
 
-    await db.execAsync(`
-        BEGIN TRANSACTION;
-
-        CREATE TABLE products_new (
-            id INTEGER PRIMARY KEY NOT NULL,
-            stockProductId INTEGER,
-            productCode TEXT,
-            productName TEXT NOT NULL,
-            
-            sellingPrice REAL NOT NULL DEFAULT 0,
-            sellingPricePerPack REAL,
-            costPrice REAL DEFAULT NULL,
-            stockType TEXT NOT NULL DEFAULT 'SingleUnit',
-            unitsPerPack INTEGER NOT NULL DEFAULT 1,
-            quantityInStock REAL NOT NULL DEFAULT 0,
-            imageUrl TEXT,
-            isActive INTEGER NOT NULL DEFAULT 1,
-            updatedAt TEXT
+    if (costPriceColumn?.notnull === 1) {
+        console.log(
+            "Migrating products.costPrice to allow NULL..."
         );
 
-        INSERT INTO products_new (
-            id,
-            stockProductId,
-            productCode,
-            productName,
-            sellingPrice,
-            sellingPricePerPack,
-            costPrice,
-            stockType,
-            unitsPerPack,
-            quantityInStock,
-            imageUrl,
-            isActive,
-            updatedAt
-        )
-        SELECT
-            id,
-            stockProductId,
-            productCode,
-            productName,
-            sellingPrice,
-            sellingPricePerPack,
-            costPrice,
-            stockType,
-            unitsPerPack,
-            quantityInStock,
-            imageUrl,
-            isActive,
-            updatedAt
-        FROM products;
+        await db.execAsync(`
+            BEGIN TRANSACTION;
 
-        DROP TABLE products;
+            CREATE TABLE products_new (
+                id INTEGER PRIMARY KEY NOT NULL,
+                stockProductId INTEGER,
+                productCode TEXT,
+                productName TEXT NOT NULL,
+                sellingPrice REAL NOT NULL DEFAULT 0,
+                sellingPricePerPack REAL,
+                costPrice REAL DEFAULT NULL,
+                stockType TEXT NOT NULL DEFAULT 'SingleUnit',
+                unitsPerPack INTEGER NOT NULL DEFAULT 1,
+                quantityInStock REAL NOT NULL DEFAULT 0,
+                imageUrl TEXT,
+                isActive INTEGER NOT NULL DEFAULT 1,
+                updatedAt TEXT
+            );
 
-        ALTER TABLE products_new RENAME TO products;
+            INSERT INTO products_new (
+                id,
+                stockProductId,
+                productCode,
+                productName,
+                sellingPrice,
+                sellingPricePerPack,
+                costPrice,
+                stockType,
+                unitsPerPack,
+                quantityInStock,
+                imageUrl,
+                isActive,
+                updatedAt
+            )
+            SELECT
+                id,
+                stockProductId,
+                productCode,
+                productName,
+                sellingPrice,
+                sellingPricePerPack,
+                costPrice,
+                stockType,
+                unitsPerPack,
+                quantityInStock,
+                imageUrl,
+                isActive,
+                updatedAt
+            FROM products;
 
-        COMMIT;
-    `);
+            DROP TABLE products;
 
-    console.log(
-        "✅ Migration complete: products.costPrice now accepts NULL."
+            ALTER TABLE products_new RENAME TO products;
+
+            COMMIT;
+        `);
+
+        console.log(
+            "Migration complete: products.costPrice now accepts NULL."
+        );
+    }
+
+    if (!hasUnitsPerPack) {
+        await db.execAsync(`
+            ALTER TABLE products
+            ADD COLUMN unitsPerPack INTEGER NOT NULL DEFAULT 1;
+        `);
+
+        console.log(
+            "Database migration: added products.unitsPerPack"
+        );
+    }
+
+    const updatedProductColumns = await db.getAllAsync<{
+        name: string;
+    }>("PRAGMA table_info(products);");
+
+    const hasStockProductId = updatedProductColumns.some(
+        (column) => column.name === "stockProductId"
     );
+
+    if (!hasStockProductId) {
+        await db.execAsync(`
+            ALTER TABLE products
+            ADD COLUMN stockProductId INTEGER;
+        `);
+
+        console.log(
+            "Database migration: added products.stockProductId"
+        );
+    }
+
+    console.log("BluePeak local database initialized");
 }
-
-if (!hasUnitsPerPack) {
-    await db.execAsync(`
-        ALTER TABLE products
-        ADD COLUMN unitsPerPack INTEGER NOT NULL DEFAULT 1;
-    `);
-
-    console.log(
-        "🛠️ Database migration: added products.unitsPerPack"
-    );
-}
-
-const updatedProductColumns = await db.getAllAsync<{
-    name: string;
-}>("PRAGMA table_info(products);");
-
-const hasStockProductId = updatedProductColumns.some(
-    (column) => column.name === "stockProductId"
-);
-
-if (!hasStockProductId) {
-    await db.execAsync(`
-        ALTER TABLE products
-        ADD COLUMN stockProductId INTEGER;
-    `);
-
-    console.log(
-        "🛠️ Database migration: added products.stockProductId"
-    );
-}
-
-console.log("✅ BluePeak local database initialized");
-
-}
-
 
 export async function saveProductsLocally(
+
+    products: {
+
+        productId: number;
+
+        productCode: string;
+
+        productName: string;
+
+        sellingPrice: number;
+
+        costPrice: number | null;
+
+        quantityInStock?: number;
+
+        stockProductId?: number;
+
+        stockQuantityInStock?: number;
+
+        imageUrl?: string | null;
+
+        isActive?: boolean;
+
+        sellingPricePerPack?: number | null;
+
+        stockType?: string;
+
+        unitsPerPack?: number;
+
+    }[]
+
+): Promise<void> {
+
+    const db = await getDatabase();
+
+    await db.withTransactionAsync(async () => {
+
+        for (const product of products) {
+
+            const stockProductId =
+
+                product.stockProductId ?? product.productId;
+
+            const serverStock = Number(
+
+                product.stockQuantityInStock ??
+
+                product.quantityInStock ??
+
+                0
+
+            );
+
+            // Pending sales deduct stock from the recorded stock owner.
+
+            const pendingSales = await db.getFirstAsync<{
+
+                reservedQuantity: number;
+
+            }>(
+
+                `
+
+                SELECT COALESCE(SUM(
+
+                    CASE
+
+                        WHEN si.stockQuantity > 0
+
+                            THEN si.stockQuantity
+
+                        ELSE si.quantity *
+
+                             COALESCE(si.unitsPerPackAtSale, 1)
+
+                    END
+
+                ), 0) AS reservedQuantity
+
+                FROM sale_items si
+
+                INNER JOIN sync_queue q
+
+                    ON q.localSaleId = si.localSaleId
+
+                WHERE
+
+                    COALESCE(
+
+                        si.stockProductIdAtSale,
+
+                        si.productId
+
+                    ) = ?
+
+                    AND q.status IN (
+
+                        'pending',
+
+                        'failed',
+
+                        'syncing'
+
+                    )
+
+                `,
+
+                stockProductId
+
+            );
+
+            // Pending conversions deduct physical stock from parents.
+
+            const pendingParentConversions =
+
+                await db.getFirstAsync<{
+
+                    deductedQuantity: number;
+
+                }>(
+
+                    `
+
+                    SELECT COALESCE(SUM(
+
+                        oc.parentQuantity * oc.unitsPerPack
+
+                    ), 0) AS deductedQuantity
+
+                    FROM offline_stock_conversions oc
+
+                    INNER JOIN sync_queue q
+
+                        ON q.localSaleId = oc.localSaleId
+
+                    WHERE
+
+                        oc.parentProductId = ?
+
+                        AND q.status IN (
+
+                            'pending',
+
+                            'failed',
+
+                            'syncing'
+
+                        )
+
+                    `,
+
+                    product.productId
+
+                );
+
+            // Pending conversions add individual units to children.
+
+            const pendingChildConversions =
+
+                await db.getFirstAsync<{
+
+                    addedQuantity: number;
+
+                }>(
+
+                    `
+
+                    SELECT COALESCE(SUM(
+
+                        oc.childQuantity
+
+                    ), 0) AS addedQuantity
+
+                    FROM offline_stock_conversions oc
+
+                    INNER JOIN sync_queue q
+
+                        ON q.localSaleId = oc.localSaleId
+
+                    WHERE
+
+                        oc.childProductId = ?
+
+                        AND q.status IN (
+
+                            'pending',
+
+                            'failed',
+
+                            'syncing'
+
+                        )
+
+                    `,
+
+                    product.productId
+
+                );
+
+            const reservedQuantity = Number(
+
+                pendingSales?.reservedQuantity ?? 0
+
+            );
+
+            const parentDeduction = Number(
+
+                pendingParentConversions?.deductedQuantity ?? 0
+
+            );
+
+            const childAddition = Number(
+
+                pendingChildConversions?.addedQuantity ?? 0
+
+            );
+
+            const localAvailableStock = Math.max(
+
+                0,
+
+                serverStock -
+
+                reservedQuantity -
+
+                parentDeduction +
+
+                childAddition
+
+            );
+
+            await db.runAsync(
+
+                `
+
+                INSERT INTO products (
+
+                    id,
+
+                    stockProductId,
+
+                    productCode,
+
+                    productName,
+
+                    sellingPrice,
+
+                    sellingPricePerPack,
+
+                    costPrice,
+
+                    stockType,
+
+                    unitsPerPack,
+
+                    quantityInStock,
+
+                    imageUrl,
+
+                    isActive,
+
+                    updatedAt
+
+                )
+
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+
+                ON CONFLICT(id) DO UPDATE SET
+
+                    productCode = excluded.productCode,
+
+                    productName = excluded.productName,
+
+                    sellingPrice = excluded.sellingPrice,
+
+                    sellingPricePerPack = excluded.sellingPricePerPack,
+
+                    costPrice = excluded.costPrice,
+
+                    stockProductId = excluded.stockProductId,
+
+                    stockType = excluded.stockType,
+
+                    unitsPerPack = excluded.unitsPerPack,
+
+                    quantityInStock = excluded.quantityInStock,
+
+                    imageUrl = excluded.imageUrl,
+
+                    isActive = excluded.isActive,
+
+                    updatedAt = excluded.updatedAt
+
+                `,
+
+                product.productId,
+
+                stockProductId,
+
+                product.productCode,
+
+                product.productName,
+
+                product.sellingPrice,
+
+                product.sellingPricePerPack ?? null,
+
+                product.costPrice ?? null,
+
+                product.stockType ?? "SingleUnit",
+
+                product.unitsPerPack ?? 1,
+
+                localAvailableStock,
+
+                product.imageUrl ?? null,
+
+                product.isActive === false ? 0 : 1,
+
+                new Date().toISOString()
+
+            );
+
+        }
+
+    });
+
+    console.log(
+
+        `Cached ${products.length} products locally with pending stock adjustments`
+
+    );
+
+}
+
+export async function syncProductsFromServer(
     products: {
         productId: number;
         productCode: string;
@@ -477,129 +822,6 @@ export async function saveProductsLocally(
     const db = await getDatabase();
 
     await db.withTransactionAsync(async () => {
-        for (const product of products) {
-            const stockProductId =
-                product.stockProductId ?? product.productId;
-
-            const serverStock = Number(
-                product.stockQuantityInStock ??
-                product.quantityInStock ??
-                0
-            );
-
-            const pendingStock = await db.getFirstAsync<{
-                reservedQuantity: number;
-            }>(
-                `
-                SELECT COALESCE(SUM(
-                    CASE
-                        WHEN si.stockQuantity > 0
-                            THEN si.stockQuantity
-                        ELSE si.quantity *
-                             COALESCE(si.unitsPerPackAtSale, 1)
-                    END
-                ), 0) AS reservedQuantity
-                FROM sale_items si
-                INNER JOIN sync_queue q
-                    ON q.localSaleId = si.localSaleId
-                WHERE
-                    COALESCE(
-                        si.stockProductIdAtSale,
-                        si.productId
-                    ) = ?
-                    AND q.status IN (
-                        'pending',
-                        'failed',
-                        'syncing'
-                    )
-                `,
-                stockProductId
-            );
-
-            const reservedQuantity = Number(
-                pendingStock?.reservedQuantity ?? 0
-            );
-
-            const localAvailableStock = Math.max(
-                0,
-                serverStock - reservedQuantity
-            );
-
-            await db.runAsync(
-                `
-                INSERT INTO products (
-    id,
-    stockProductId,
-    productCode,
-    productName,
-    sellingPrice,
-    sellingPricePerPack,
-    costPrice,
-    stockType,
-    unitsPerPack,
-    quantityInStock,
-    imageUrl,
-    isActive,
-    updatedAt
-)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                ON CONFLICT(id) DO UPDATE SET
-                    productCode = excluded.productCode,
-                    productName = excluded.productName,
-                    sellingPrice = excluded.sellingPrice,
-                    sellingPricePerPack = excluded.sellingPricePerPack,
-                    costPrice = excluded.costPrice,
-                    stockProductId = excluded.stockProductId,
-                    stockType = excluded.stockType,
-                    unitsPerPack = excluded.unitsPerPack,
-                    quantityInStock = excluded.quantityInStock,
-                    imageUrl = excluded.imageUrl,
-                    isActive = excluded.isActive,
-                    updatedAt = excluded.updatedAt
-                `,
-                product.productId,
-                stockProductId,
-                product.productCode,
-                product.productName,
-                product.sellingPrice,
-                product.sellingPricePerPack ?? null,
-                product.costPrice ?? null,
-                product.stockType ?? "SingleUnit",
-                product.unitsPerPack ?? 1,
-                localAvailableStock,
-                product.imageUrl ?? null,
-                product.isActive === false ? 0 : 1,
-                new Date().toISOString()
-            );
-        }
-    });
-
-    console.log(`Cached ${products.length} products locally`);
-}
-
-export async function syncProductsFromServer(
-    products: {
-        productId: number;
-        productCode: string;
-        
-        productName: string;
-        sellingPrice: number;
-        costPrice: number | null;
-        quantityInStock?: number;
-        stockProductId?: number;
-stockQuantityInStock?: number;
-        imageUrl?: string | null;
-        isActive?: boolean;
-        sellingPricePerPack?: number | null;
-        stockType?: string;
-        unitsPerPack?: number;
-    }[]
-): Promise<void> {
-
-    const db = await getDatabase();
-
-    await db.withTransactionAsync(async () => {
-
         const localProducts = await db.getAllAsync<{
             id: number;
         }>("SELECT id FROM products");
@@ -609,9 +831,7 @@ stockQuantityInStock?: number;
         );
 
         for (const localProduct of localProducts) {
-
             if (!serverProductIds.has(localProduct.id)) {
-
                 await db.runAsync(
                     `
                     UPDATE products
@@ -672,38 +892,34 @@ export async function getLocalProducts() {
         `
     );
 
- return products.map((product) => {
-    const unitsPerPack = Math.max(
-        1,
-        Number(product.unitsPerPack) || 1
-    );
+    return products.map((product) => {
+        const unitsPerPack = Math.max(
+            1,
+            Number(product.unitsPerPack) || 1
+        );
 
-    const quantityInStock = Number(
-        product.quantityInStock
-    ) || 0;
+        const quantityInStock = Number(
+            product.quantityInStock
+        ) || 0;
 
-    const isPack = product.stockType === "Pack";
+        const isPack = product.stockType === "Pack";
 
-    return {
-        ...product,
-
-        profit:
-            product.costPrice === null
-                ? null
-                : Number(product.sellingPrice) -
-                  Number(product.costPrice),
-
-        isActive: product.isActive === 1,
-
-        packsInStock: isPack
-            ? Math.floor(quantityInStock / unitsPerPack)
-            : 0,
-
-        looseUnitsInStock: isPack
-            ? quantityInStock % unitsPerPack
-            : quantityInStock,
-    };
-});
+        return {
+            ...product,
+            profit:
+                product.costPrice === null
+                    ? null
+                    : Number(product.sellingPrice) -
+                      Number(product.costPrice),
+            isActive: product.isActive === 1,
+            packsInStock: isPack
+                ? Math.floor(quantityInStock / unitsPerPack)
+                : 0,
+            looseUnitsInStock: isPack
+                ? quantityInStock % unitsPerPack
+                : quantityInStock,
+        };
+    });
 }
 
 export async function getLocalSale(
@@ -717,7 +933,6 @@ export async function getLocalSale(
         userId: number;
         paymentMethod: string;
         amountPaid: number;
-        stockProductIdAtSale: number;
         customerName: string | null;
         subtotal: number;
         vat: number;
@@ -733,7 +948,6 @@ export async function getLocalSale(
             serverSaleId,
             userId,
             paymentMethod,
-            stockProductIdAtSale,
             amountPaid,
             customerName,
             subtotal,
@@ -754,25 +968,43 @@ export async function getLocalSale(
         return null;
     }
 
- const items = await db.getAllAsync<LocalSaleItem>(
-    `
-    SELECT
-        productId,
-        productName,
-        quantity,
-        unitPrice,
-        costPrice,
-        total,
-        saleUnitType,
-        unitsPerPackAtSale,
-        stockQuantity
-    FROM sale_items
-    WHERE localSaleId = ?
-    ORDER BY id ASC
-    `,
-    localSaleId
-);
-    
+    const items = await db.getAllAsync<LocalSaleItem>(
+        `
+        SELECT
+            productId,
+            stockProductIdAtSale,
+            productName,
+            quantity,
+            unitPrice,
+            costPrice,
+            total,
+            saleUnitType,
+            unitsPerPackAtSale,
+            stockQuantity
+        FROM sale_items
+        WHERE localSaleId = ?
+        ORDER BY id ASC
+        `,
+        localSaleId
+    );
+
+    const stockConversions =
+        await db.getAllAsync<OfflineStockConversion>(
+            `
+            SELECT
+                localSaleId,
+                parentProductId,
+                childProductId,
+                parentQuantity,
+                unitsPerPack,
+                unitsPerParent,
+                childQuantity
+            FROM offline_stock_conversions
+            WHERE localSaleId = ?
+            ORDER BY id ASC
+            `,
+            localSaleId
+        );
 
     return {
         localSaleId: sale.localSaleId,
@@ -783,13 +1015,13 @@ export async function getLocalSale(
         customerName: sale.customerName,
         subtotal: sale.subtotal,
         vat: sale.vat,
-        
         total: sale.total,
         changeGiven: sale.changeGiven,
         profit: sale.profit,
         createdAt: sale.createdAt,
         syncStatus: sale.syncStatus as LocalSale["syncStatus"],
         items,
+        stockConversions,
     };
 }
 
@@ -830,7 +1062,6 @@ export type LocalSaleItem = {
     costPrice: number | null;
     total: number;
     stockProductIdAtSale: number;
-
     saleUnitType: "SingleUnit" | "Pack";
     unitsPerPackAtSale: number;
     stockQuantity: number;
@@ -851,6 +1082,7 @@ export type LocalSale = {
     createdAt: string;
     syncStatus: "pending" | "syncing" | "synced" | "failed" | "rejected";
     items: LocalSaleItem[];
+    stockConversions: OfflineStockConversion[];
 };
 
 export type SaveLocalSaleInput = {
@@ -867,6 +1099,7 @@ export type SaveLocalSaleInput = {
     profit: number;
     createdAt: string;
     items: LocalSaleItem[];
+    stockConversions: OfflineStockConversion[];
 };
 
 export async function markSaleSyncing(
@@ -928,7 +1161,7 @@ export async function markSaleSynced(
     });
 
     console.log(
-        `☁️ Sale synced: ${localSaleId} → #${serverSaleId}`
+        `Sale synced: ${localSaleId} -> #${serverSaleId}`
     );
 }
 
@@ -963,7 +1196,7 @@ export async function markSaleSyncFailed(
     });
 
     console.warn(
-        `⚠️ Sale sync failed: ${localSaleId}`,
+        `Sale sync failed: ${localSaleId}`,
         errorMessage
     );
 }
@@ -974,8 +1207,7 @@ export async function saveLocalSale(
     const db = await getDatabase();
 
     await db.withTransactionAsync(async () => {
-
-        // 1. Group stock requirements by shared stock owner.
+        // 1. Group stock requirements.
         const stockRequirements = new Map<number, {
             quantity: number;
             productName: string;
@@ -985,22 +1217,206 @@ export async function saveLocalSale(
             const stockProductId =
                 item.stockProductIdAtSale || item.productId;
 
-            const existing =
-                stockRequirements.get(stockProductId);
+            const existing = stockRequirements.get(stockProductId);
 
             stockRequirements.set(stockProductId, {
                 quantity:
-                    (existing?.quantity ?? 0) +
-                    item.stockQuantity,
+                    (existing?.quantity ?? 0) + item.stockQuantity,
                 productName:
                     existing?.productName ?? item.productName,
             });
         }
 
-        // 2. Validate combined stock requirements.
+        // 2. Replenish child stock from all eligible parents.
+        for (const [childProductId, requirement]
+            of stockRequirements) {
+            const child = await db.getFirstAsync<{
+                id: number;
+                stockType: string;
+                quantityInStock: number;
+            }>(
+                `
+                SELECT id, stockType, quantityInStock
+                FROM products
+                WHERE id = ?
+                `,
+                childProductId
+            );
+
+            if (!child) {
+                throw new Error(
+                    `Product ${childProductId} is not available locally.`
+                );
+            }
+
+            if (child.stockType !== "SingleUnit") {
+                continue;
+            }
+
+            const childStock = Number(child.quantityInStock ?? 0);
+
+            let shortage = Math.max(
+                0,
+                requirement.quantity - childStock
+            );
+
+            if (shortage <= 0) {
+                continue;
+            }
+
+            const relationships = await db.getAllAsync<{
+                parentProductId: number;
+                unitsPerParent: number;
+                quantityInStock: number;
+                unitsPerPack: number;
+                stockType: string;
+            }>(
+                `
+                SELECT
+                    r.parentProductId,
+                    r.unitsPerParent,
+                    p.quantityInStock,
+                    p.unitsPerPack,
+                    p.stockType
+                FROM product_relationships r
+                INNER JOIN products p
+                    ON p.id = r.parentProductId
+                WHERE
+                    r.childProductId = ?
+                    AND r.isActive = 1
+                    AND p.isActive = 1
+                    AND r.unitsPerParent > 0
+                `,
+                childProductId
+            );
+
+            const eligibleParents = relationships
+                .map(parent => {
+                    const unitsPerPack =
+                        parent.stockType === "Pack"
+                            ? Math.max(1, Number(parent.unitsPerPack) || 1)
+                            : 1;
+
+                    const availableParentQuantity = Math.floor(
+                        Number(parent.quantityInStock ?? 0) /
+                        unitsPerPack
+                    );
+
+                    return {
+                        ...parent,
+                        unitsPerPack,
+                        availableParentQuantity,
+                        availableChildQuantity:
+                            availableParentQuantity *
+                            parent.unitsPerParent,
+                    };
+                })
+                .filter(parent =>
+                    parent.availableParentQuantity > 0
+                )
+                .sort((a, b) =>
+                    b.availableChildQuantity -
+                    a.availableChildQuantity
+                );
+
+            for (const parent of eligibleParents) {
+                if (shortage <= 0) {
+                    break;
+                }
+
+                const parentQuantity = Math.min(
+                    parent.availableParentQuantity,
+                    Math.ceil(
+                        shortage / parent.unitsPerParent
+                    )
+                );
+
+                if (parentQuantity <= 0) {
+                    continue;
+                }
+
+                const parentStockDeduction =
+                    parentQuantity * parent.unitsPerPack;
+
+                const childQuantity =
+                    parentQuantity * parent.unitsPerParent;
+
+                const parentUpdate = await db.runAsync(
+                    `
+                    UPDATE products
+                    SET quantityInStock =
+                        quantityInStock - ?
+                    WHERE
+                        id = ?
+                        AND quantityInStock >= ?
+                    `,
+                    parentStockDeduction,
+                    parent.parentProductId,
+                    parentStockDeduction
+                );
+
+                if (parentUpdate.changes !== 1) {
+                    throw new Error(
+                        `Parent stock changed during conversion. ` +
+                        `Please refresh stock for product ${parent.parentProductId}.`
+                    );
+                }
+
+                const childUpdate = await db.runAsync(
+                    `
+                    UPDATE products
+                    SET quantityInStock =
+                        quantityInStock + ?
+                    WHERE id = ?
+                    `,
+                    childQuantity,
+                    childProductId
+                );
+
+                if (childUpdate.changes !== 1) {
+                    throw new Error(
+                        `Could not update child stock for ${requirement.productName}.`
+                    );
+                }
+
+                await db.runAsync(
+                    `
+                    INSERT INTO offline_stock_conversions (
+                        localSaleId,
+                        parentProductId,
+                        childProductId,
+                        parentQuantity,
+                        unitsPerPack,
+                        unitsPerParent,
+                        childQuantity,
+                        createdAt
+                    )
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                    `,
+                    sale.localSaleId,
+                    parent.parentProductId,
+                    childProductId,
+                    parentQuantity,
+                    parent.unitsPerPack,
+                    parent.unitsPerParent,
+                    childQuantity,
+                    new Date().toISOString()
+                );
+
+                shortage -= childQuantity;
+            }
+
+            if (shortage > 0) {
+                throw new Error(
+                    `Insufficient shared stock for ${requirement.productName}. ` +
+                    `Additional units required: ${shortage}.`
+                );
+            }
+        }
+
+        // 6. Validate stock after conversions.
         for (const [stockProductId, requirement]
             of stockRequirements) {
-
             const product = await db.getFirstAsync<{
                 quantityInStock: number;
             }>(
@@ -1025,7 +1441,7 @@ export async function saveLocalSale(
             }
         }
 
-        // 3. Save sale header.
+        // 7. Save sale header.
         await db.runAsync(
             `
             INSERT INTO sales (
@@ -1060,7 +1476,7 @@ export async function saveLocalSale(
             "pending"
         );
 
-        // 4. Save individual sale items.
+        // 8. Save sale items.
         for (const item of sale.items) {
             await db.runAsync(
                 `
@@ -1093,29 +1509,31 @@ export async function saveLocalSale(
             );
         }
 
-        // 5. Deduct from every cached SKU sharing the stock owner.
+        // 9. Deduct sale quantities.
         for (const [stockProductId, requirement]
             of stockRequirements) {
-
             const result = await db.runAsync(
                 `
                 UPDATE products
                 SET quantityInStock =
                     quantityInStock - ?
-                WHERE id = ?
+                WHERE
+                    id = ?
+                    AND quantityInStock >= ?
                 `,
                 requirement.quantity,
-                stockProductId
+                stockProductId,
+                requirement.quantity
             );
 
             if (result.changes !== 1) {
                 throw new Error(
-                    `Could not deduct shared stock for ${requirement.productName}.`
+                    `Could not deduct stock for ${requirement.productName}.`
                 );
             }
         }
 
-        // 6. Add sale to sync queue.
+        // 10. Queue sale for synchronisation.
         await db.runAsync(
             `
             INSERT INTO sync_queue (
@@ -1132,7 +1550,7 @@ export async function saveLocalSale(
     });
 
     console.log(
-        `Local sale saved and shared stock deducted: ${sale.localSaleId}`
+        `Local sale saved with stock conversions: ${sale.localSaleId}`
     );
 }
 
@@ -1143,9 +1561,6 @@ export async function rejectLocalSale(
     const db = await getDatabase();
 
     await db.withTransactionAsync(async () => {
-
-        // Only restore stock for a sale that has not
-        // already been rejected or successfully synced.
         const sale = await db.getFirstAsync<{
             syncStatus: string;
         }>(
@@ -1194,7 +1609,8 @@ export async function rejectLocalSale(
             );
         }
 
-        for (const [stockProductId, quantity] of stockRestorations) {
+        for (const [stockProductId, quantity]
+            of stockRestorations) {
             await db.runAsync(
                 `
                 UPDATE products
@@ -1204,6 +1620,64 @@ export async function rejectLocalSale(
                 `,
                 quantity,
                 stockProductId
+            );
+        }
+
+        const conversions = await db.getAllAsync<{
+            id: number;
+            parentProductId: number;
+            childProductId: number;
+            parentQuantity: number;
+            unitsPerPack: number;
+            childQuantity: number;
+        }>(
+            `
+            SELECT
+                id,
+                parentProductId,
+                childProductId,
+                parentQuantity,
+                unitsPerPack,
+                childQuantity
+            FROM offline_stock_conversions
+            WHERE localSaleId = ?
+            ORDER BY id DESC
+            `,
+            localSaleId
+        );
+
+        for (const conversion of conversions) {
+            const childUpdate = await db.runAsync(
+                `
+                UPDATE products
+                SET quantityInStock =
+                    quantityInStock - ?
+                WHERE
+                    id = ?
+                    AND quantityInStock >= ?
+                `,
+                conversion.childQuantity,
+                conversion.childProductId,
+                conversion.childQuantity
+            );
+
+            if (childUpdate.changes !== 1) {
+                throw new Error(
+                    `Cannot reverse conversion ${conversion.id}: ` +
+                    "child stock has changed."
+                );
+            }
+
+            await db.runAsync(
+                `
+                UPDATE products
+                SET quantityInStock =
+                    quantityInStock + ?
+                WHERE id = ?
+                `,
+                conversion.parentQuantity *
+                    conversion.unitsPerPack,
+                conversion.parentProductId
             );
         }
 
@@ -1231,5 +1705,107 @@ export async function rejectLocalSale(
         );
     });
 
-    console.warn(`Local sale rejected: ${localSaleId}`);
+    console.warn(`Local sale rejected and stock restored: ${localSaleId}`);
 }
+
+export type LocalProductRelationship = {
+    productRelationshipId: number;
+    parentProductId: number;
+    childProductId: number;
+    unitsPerParent: number;
+    isActive: boolean;
+};
+
+export async function syncProductRelationshipsLocally(
+    relationships: LocalProductRelationship[]
+): Promise<void> {
+    const db = await getDatabase();
+
+    await db.withTransactionAsync(async () => {
+        await db.runAsync(
+            "UPDATE product_relationships SET isActive = 0"
+        );
+
+        for (const relationship of relationships) {
+            if (
+                relationship.productRelationshipId <= 0 ||
+                relationship.parentProductId <= 0 ||
+                relationship.childProductId <= 0 ||
+                relationship.parentProductId === relationship.childProductId ||
+                relationship.unitsPerParent <= 0
+            ) {
+                throw new Error(
+                    "Invalid product relationship received from server."
+                );
+            }
+
+            await db.runAsync(
+                `
+                INSERT INTO product_relationships (
+                    productRelationshipId,
+                    parentProductId,
+                    childProductId,
+                    unitsPerParent,
+                    isActive,
+                    updatedAt
+                )
+                VALUES (?, ?, ?, ?, 1, ?)
+                ON CONFLICT(productRelationshipId) DO UPDATE SET
+                    parentProductId = excluded.parentProductId,
+                    childProductId = excluded.childProductId,
+                    unitsPerParent = excluded.unitsPerParent,
+                    isActive = 1,
+                    updatedAt = excluded.updatedAt
+                `,
+                relationship.productRelationshipId,
+                relationship.parentProductId,
+                relationship.childProductId,
+                relationship.unitsPerParent,
+                new Date().toISOString()
+            );
+        }
+    });
+
+    console.log(
+        `Cached ${relationships.length} product relationships locally.`
+    );
+}
+
+export async function getLocalProductRelationships():
+Promise<LocalProductRelationship[]> {
+    const db = await getDatabase();
+
+    const rows = await db.getAllAsync<{
+        productRelationshipId: number;
+        parentProductId: number;
+        childProductId: number;
+        unitsPerParent: number;
+        isActive: number;
+    }>(
+        `
+        SELECT
+            productRelationshipId,
+            parentProductId,
+            childProductId,
+            unitsPerParent,
+            isActive
+        FROM product_relationships
+        WHERE isActive = 1
+        `
+    );
+
+    return rows.map(row => ({
+        ...row,
+        isActive: row.isActive === 1,
+    }));
+}
+
+export type OfflineStockConversion = {
+    localSaleId: string;
+    parentProductId: number;
+    childProductId: number;
+    parentQuantity: number;
+    unitsPerPack: number;
+    unitsPerParent: number;
+    childQuantity: number;
+};

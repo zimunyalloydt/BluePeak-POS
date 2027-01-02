@@ -3,7 +3,8 @@ import * as Crypto from "expo-crypto";
 import { getUser } from "../storage/authStorage";
 import {
     getDatabase,
-    rejectLocalSale,
+    getLocalSale,
+    markSaleSyncFailed,
     saveLocalSale,
 } from "./localDatabase";
 
@@ -26,6 +27,16 @@ export interface CreateSaleRequest {
     paymentMethod: string;
     amountPaid: number;
     customerName?: string;
+
+    stockConversions?: {
+        parentProductId: number;
+        childProductId: number;
+        parentQuantity: number;
+        unitsPerPack: number;
+        unitsPerParent: number;
+        childQuantity: number;
+    }[];
+
     items: SaleItem[];
 }
 
@@ -75,12 +86,10 @@ function generateLocalSaleId(): string {
 }
 
 function generateReceiptToken(): string {
-    // expo-crypto exposes randomUUID from SDK 49+. Fall back gracefully.
     const c = Crypto as unknown as { randomUUID?: () => string };
     if (typeof c.randomUUID === "function") {
         return c.randomUUID();
     }
-    // RFC4122-ish fallback using getRandomBytes
     const bytes = Crypto.getRandomBytes(16);
     bytes[6] = (bytes[6] & 0x0f) | 0x40;
     bytes[8] = (bytes[8] & 0x3f) | 0x80;
@@ -93,13 +102,6 @@ function generateReceiptToken(): string {
     )}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
 
-/**
- * Stable numeric id for an offline sale.
- *
- * We keep the same algorithm used previously so existing
- * local receipts remain addressable, BUT we add a verification
- * step in getReceipt() to guard against collisions.
- */
 function numericIdForLocalSale(localSaleId: string): number {
     const hash = Array.from(localSaleId).reduce(
         (h, ch) => ((h << 5) - h) + ch.charCodeAt(0),
@@ -121,7 +123,6 @@ function calculateLocalSale(sale: CreateSaleRequest) {
         profit += (unitPrice - costPrice) * quantity;
     }
 
-    // Must match backend SaleService.
     const vat = subtotal * 0;
     const total = subtotal;
     const changeGiven = sale.amountPaid - total;
@@ -133,12 +134,6 @@ function calculateLocalSale(sale: CreateSaleRequest) {
 // Local persistence
 // ---------------------------------------------------------------------------
 
-/**
- * Saves the sale locally (single source of truth) and enqueues it
- * for sync. Delegates to localDatabase.saveLocalSale(), which is
- * responsible for stock deduction. There must only ever be ONE
- * implementation of this function.
- */
 async function saveSaleLocally(
     sale: CreateSaleRequest,
     localSaleId: string
@@ -148,12 +143,12 @@ async function saveSaleLocally(
 
     await saveLocalSale({
         localSaleId,
+        stockConversions: [],
         userId: sale.userId,
         paymentMethod: sale.paymentMethod,
         amountPaid: sale.amountPaid,
         customerName: sale.customerName ?? null,
         receiptToken: sale.receiptToken ?? null,
-
 
         subtotal: calculated.subtotal,
         vat: calculated.vat,
@@ -163,25 +158,25 @@ async function saveSaleLocally(
 
         createdAt,
 
-   items: sale.items.map((item) => ({
-    productId: item.productId,
-    productName:
-        item.productName ?? `Product ${item.productId}`,
-    quantity: item.quantity,
-    unitPrice: Number(item.unitPrice ?? 0),
-    costPrice: Number(item.costPrice ?? 0),
-    total:
-        Number(item.unitPrice ?? 0) *
-        Number(item.quantity),
-    saleUnitType: item.saleUnitType,
-    unitsPerPackAtSale: item.unitsPerPackAtSale,
-    stockQuantity: item.stockQuantity,
-    stockProductIdAtSale: item.stockProductIdAtSale,   // <-- ADD
-})),
+        items: sale.items.map((item) => ({
+            productId: item.productId,
+            productName:
+                item.productName ?? `Product ${item.productId}`,
+            quantity: item.quantity,
+            unitPrice: Number(item.unitPrice ?? 0),
+            costPrice: Number(item.costPrice ?? 0),
+            total:
+                Number(item.unitPrice ?? 0) *
+                Number(item.quantity),
+            saleUnitType: item.saleUnitType,
+            unitsPerPackAtSale: item.unitsPerPackAtSale,
+            stockQuantity: item.stockQuantity,
+            stockProductIdAtSale: item.stockProductIdAtSale,
+        })),
     });
 
     console.log(
-        "💾 Sale saved locally and stock deducted:",
+        "Sale saved locally and stock deducted:",
         localSaleId
     );
 }
@@ -214,7 +209,7 @@ async function markSaleSynced(
     });
 
     console.log(
-        `✅ Local sale ${localSaleId} synced as server sale ${serverSaleId}`
+        `Local sale ${localSaleId} synced as server sale ${serverSaleId}`
     );
 }
 
@@ -314,25 +309,38 @@ export async function createSale(
         receiptToken,
     };
 
-    // 1. Persist locally first — this is our source of truth and it
-    //    deducts stock in a single transaction.
+    // 1. Persist locally first — source of truth, deducts stock.
     await saveSaleLocally(saleWithClientId, localSaleId);
+
+    const savedSale = await getLocalSale(localSaleId);
+
+    if (!savedSale) {
+        throw new Error(
+            "Sale was saved locally but could not be retrieved."
+        );
+    }
 
     // 2. Best-effort sync to the server.
     try {
+        console.log("========== SALE REQUEST DEBUG ==========");
+        console.log(JSON.stringify(saleWithClientId.items, null, 2));
+        console.log("========================================");
 
-        console.log(
-    "========== SALE REQUEST DEBUG =========="
-);
-
-console.log(
-    JSON.stringify(saleWithClientId.items, null, 2)
-);
-
-console.log("========================================");
         const response = await api.post<CreateSaleResponse>(
             "/Sales",
-            saleWithClientId
+            {
+                ...saleWithClientId,
+                stockConversions: savedSale.stockConversions.map(
+                    conversion => ({
+                        parentProductId: conversion.parentProductId,
+                        childProductId: conversion.childProductId,
+                        parentQuantity: conversion.parentQuantity,
+                        unitsPerPack: conversion.unitsPerPack,
+                        unitsPerParent: conversion.unitsPerParent,
+                        childQuantity: conversion.childQuantity,
+                    })
+                ),
+            }
         );
 
         await markSaleSynced(localSaleId, response.data.saleId);
@@ -343,39 +351,39 @@ console.log("========================================");
             offline: false,
         };
     } catch (error: any) {
-        const status = error?.response?.status;
+        const status = error?.response?.status as number | undefined;
 
-        // Auth failure: keep the sale queued. It is NOT invalid.
+        const message = String(
+            error?.response?.data?.message ??
+                error?.response?.data?.Message ??
+                error?.message ??
+                "Sale could not be synced to the server."
+        );
+
+        // Permanent client-side rejection (4xx other than auth):
+        // mark failed and re-throw so the caller knows it was rejected.
+        if (status && status >= 400 && status < 500) {
+            await markSaleSyncFailed(localSaleId, message);
+            throw error;
+        }
+
+        // Network / 5xx / auth: keep queued, return offline receipt.
+        await markSaleSyncFailed(localSaleId, message);
+
         if (status === 401 || status === 403) {
             console.warn(
                 `Sale ${localSaleId} remains queued because authentication or permissions were rejected.`
             );
-            throw error;
+        } else {
+            console.warn(
+                `Sale ${localSaleId} could not be synced to the server (network or server error). It remains queued for retry.`
+            );
         }
-
-        // Permanent client-side rejection: roll back local stock
-        // and mark the sale rejected so it isn't retried forever.
-        if (status && status >= 400 && status < 500) {
-            const message =
-                error?.response?.data?.message ||
-                error?.response?.data?.Message ||
-                error?.message ||
-                "Sale was rejected by the server.";
-
-            await rejectLocalSale(localSaleId, String(message));
-            throw error;
-        }
-
-        // Network / 5xx: keep queued, return an offline receipt.
-        console.warn(
-            "⚠️ Server unavailable. Sale remains in local sync queue."
-        );
 
         const localReceipt = await getLocalReceipt(localSaleId);
 
         return {
-            saleId:
-                localReceipt?.saleId ?? -Date.now(),
+            saleId: localReceipt?.saleId ?? -Date.now(),
             message:
                 "Sale saved locally and will sync when the server is available.",
             localSaleId,
@@ -389,9 +397,6 @@ export async function getReceipt(saleId: number): Promise<Receipt> {
     if (saleId < 0) {
         const db = await getDatabase();
 
-        // The numeric id is a hash of localSaleId, which is not
-        // directly invertible. Scan candidates cheaply, but only
-        // compare hashes — do not re-query items for non-matches.
         const rows = await db.getAllAsync<{ localSaleId: string }>(
             `SELECT localSaleId FROM sales ORDER BY id DESC`
         );

@@ -1,4 +1,9 @@
 import api from "./api";
+import {
+    syncProductRelationshipsLocally,
+    getLocalProductRelationships,
+    getLocalProducts,
+} from "./localDatabase";
 
 export interface ProductRelationship {
     productRelationshipId: number;
@@ -30,19 +35,76 @@ export interface CreateProductRelationshipRequest {
 
 export async function getAllProductRelationships():
 Promise<ProductRelationship[]> {
-    const response = await api.get<ProductRelationship[]>(
-        "/product-relationships"
-    );
-
-    if (!Array.isArray(response.data)) {
-        throw new Error(
-            "Invalid product relationships response from server."
+    try {
+        const response = await api.get<ProductRelationship[]>(
+            "/product-relationships"
         );
-    }
 
-    return response.data.filter(
-        relationship => relationship.isActive
+        if (!Array.isArray(response.data)) {
+            throw new Error(
+                "Invalid product relationships response from server."
+            );
+        }
+
+        const relationships = response.data.filter(
+            relationship => relationship.isActive
+        );
+
+        await syncProductRelationshipsLocally(relationships);
+
+        return relationships;
+    } catch (error) {
+        console.warn(
+            "Could not refresh product relationships. Using local cache.",
+            error
+        );
+
+        const [relationships, products] = await Promise.all([
+    getLocalProductRelationships(),
+    getLocalProducts(),
+]);
+
+return relationships
+    .map((relationship): ProductRelationship | null => {
+        const parent = products.find(
+            product => product.productId === relationship.parentProductId
+        );
+
+        const child = products.find(
+            product => product.productId === relationship.childProductId
+        );
+
+        if (!parent || !child) {
+            return null;
+        }
+
+        return {
+            productRelationshipId: relationship.productRelationshipId,
+
+            parentProductId: parent.productId,
+            parentProductCode: parent.productCode,
+            parentProductName: parent.productName,
+
+            childProductId: child.productId,
+            childProductCode: child.productCode,
+            childProductName: child.productName,
+
+            unitsPerParent: relationship.unitsPerParent,
+
+            parentSellingPrice: parent.sellingPrice,
+            childSellingPrice: child.sellingPrice,
+
+            parentQuantityInStock: parent.quantityInStock,
+            childQuantityInStock: child.quantityInStock,
+
+            isActive: relationship.isActive,
+        };
+    })
+    .filter(
+        (relationship): relationship is ProductRelationship =>
+            relationship !== null
     );
+    }
 }
 
 export async function getProductRelationships(

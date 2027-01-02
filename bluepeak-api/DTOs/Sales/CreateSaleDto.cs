@@ -16,5 +16,8 @@ public class CreateSaleDto
 
     public bool IsOfflineSync { get; set; }
 
+    public List<OfflineStockConversionDto> StockConversions { get; set; }
+        = new();
+
     public List<CreateSaleItemDto> Items { get; set; } = new();
 }

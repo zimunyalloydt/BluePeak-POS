@@ -22,6 +22,15 @@ interface LocalSale {
     amountPaid: number;
     customerName: string | null;
     syncStatus: string;
+    stockConversions: {
+    localSaleId: string;
+    parentProductId: number;
+    childProductId: number;
+    parentQuantity: number;
+    unitsPerPack: number;
+    unitsPerParent: number;
+    childQuantity: number;
+}[];
 }
 
 interface LocalSaleItem {
@@ -114,7 +123,7 @@ async function getPendingSales(
 
     const db = await getDatabase(session.organisationId);
 
-    return db.getAllAsync<LocalSale>(
+    const sales = await db.getAllAsync<LocalSale>(
         `
         SELECT
             s.localSaleId,
@@ -133,6 +142,42 @@ async function getPendingSales(
         ORDER BY s.id ASC
         `
     );
+
+    const result: LocalSale[] = [];
+
+    for (const sale of sales) {
+        const stockConversions = await db.getAllAsync<{
+            localSaleId: string;
+            parentProductId: number;
+            childProductId: number;
+            parentQuantity: number;
+            unitsPerPack: number;
+            unitsPerParent: number;
+            childQuantity: number;
+        }>(
+            `
+            SELECT
+                localSaleId,
+                parentProductId,
+                childProductId,
+                parentQuantity,
+                unitsPerPack,
+                unitsPerParent,
+                childQuantity
+            FROM offline_stock_conversions
+            WHERE localSaleId = ?
+            ORDER BY id ASC
+            `,
+            sale.localSaleId
+        );
+
+        result.push({
+            ...sale,
+            stockConversions,
+        });
+    }
+
+    return result;
 }
 
 async function getSaleItems(
@@ -196,20 +241,20 @@ async function syncOneSale(
          * backend. Do not upload a sale created by another cashier
          * using the current cashier's token.
          */
-       if (sale.userId !== session.userId) {
-    console.warn(
-        `Skipping sale ${sale.localSaleId}. ` +
-        `It belongs to cashier ${sale.userId}, ` +
-        `not the currently authenticated cashier ${session.userId}.`
-    );
+        if (sale.userId !== session.userId) {
+            console.warn(
+                `Skipping sale ${sale.localSaleId}. ` +
+                `It belongs to cashier ${sale.userId}, ` +
+                `not the currently authenticated cashier ${session.userId}.`
+            );
 
-    return {
-        localSaleId: sale.localSaleId,
-        success: false,
-        error:
-            "This offline sale belongs to another cashier. Sign in as the original cashier to synchronize it.",
-    };
-}
+            return {
+                localSaleId: sale.localSaleId,
+                success: false,
+                error:
+                    "This offline sale belongs to another cashier. Sign in as the original cashier to synchronize it.",
+            };
+        }
 
         const items = await getSaleItems(
             session,
@@ -224,27 +269,34 @@ async function syncOneSale(
             );
         }
 
-   const payload = {
-    clientSaleId: sale.localSaleId,
-    userId: sale.userId,
-    receiptToken: sale.receiptToken,
-    paymentMethod: sale.paymentMethod,
-    amountPaid: sale.amountPaid,
-    customerName: sale.customerName ?? undefined,
+        const payload = {
+            clientSaleId: sale.localSaleId,
+            userId: sale.userId,
+            receiptToken: sale.receiptToken,
+            paymentMethod: sale.paymentMethod,
+            amountPaid: sale.amountPaid,
+            customerName: sale.customerName ?? undefined,
 
-    // Identifies a previously completed offline transaction.
-    isOfflineSync: true,
-
-  items: items.map((item) => ({
-    productId: item.productId,
-   stockProductIdAtSale: item.stockProductIdAtSale,
-    quantity: item.quantity,
-    saleUnitType: item.saleUnitType,
-    unitsPerPackAtSale: item.unitsPerPackAtSale,
-    stockQuantity: item.stockQuantity,
-    unitPriceAtSale: item.unitPrice,
+            // Identifies a previously completed offline transaction.
+            isOfflineSync: true,
+           stockConversions: sale.stockConversions.map(conversion => ({
+    parentProductId: conversion.parentProductId,
+    childProductId: conversion.childProductId,
+    parentQuantity: conversion.parentQuantity,
+    unitsPerPack: conversion.unitsPerPack,
+    unitsPerParent: conversion.unitsPerParent,
+    childQuantity: conversion.childQuantity,
 })),
-};
+            items: items.map(item => ({
+                productId: item.productId,
+                stockProductIdAtSale: item.stockProductIdAtSale,
+                quantity: item.quantity,
+                saleUnitType: item.saleUnitType,
+                unitsPerPackAtSale: item.unitsPerPackAtSale,
+                stockQuantity: item.stockQuantity,
+                unitPriceAtSale: item.unitPrice,
+            })),
+        };
 
         console.log(
             `Synchronizing sale ${sale.localSaleId} for organisation ${session.organisationId}.`

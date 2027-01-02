@@ -136,6 +136,164 @@ public class SaleService : ISaleService
                 };
 
                 // ==========================================
+// 5. PROCESS OFFLINE STOCK CONVERSIONS
+// ==========================================
+if (dto.StockConversions.Count > 0)
+{
+    foreach (var conversionDto in dto.StockConversions)
+    {
+        if (conversionDto.ParentQuantity <= 0 ||
+            conversionDto.UnitsPerPack <= 0 ||
+            conversionDto.UnitsPerParent <= 0 ||
+            conversionDto.ChildQuantity <= 0)
+        {
+            throw new ArgumentException(
+                "Offline stock conversion contains invalid quantities.");
+        }
+
+        int expectedChildQuantity = checked(
+            conversionDto.ParentQuantity *
+            conversionDto.UnitsPerParent);
+
+        if (conversionDto.ChildQuantity != expectedChildQuantity)
+        {
+            throw new ArgumentException(
+                "Offline stock conversion quantity does not match its conversion ratio.");
+        }
+
+        var parent = await _context.Products
+            .FirstOrDefaultAsync(p =>
+                p.ProductId == conversionDto.ParentProductId &&
+                p.OrganisationId == organisationId);
+
+        if (parent == null)
+        {
+            throw new InvalidOperationException(
+                $"Conversion parent product {conversionDto.ParentProductId} was not found.");
+        }
+
+        // Find the child associated with this parent.
+        var relationship = await _context.ProductRelationships
+            .FirstOrDefaultAsync(r =>
+                r.OrganisationId == organisationId &&
+                r.ParentProductId == conversionDto.ParentProductId &&
+                r.ChildProductId == conversionDto.ChildProductId &&
+                r.UnitsPerParent == conversionDto.UnitsPerParent);
+
+        if (relationship == null)
+        {
+            throw new InvalidOperationException(
+                "The stock conversion relationship could not be verified.");
+        }
+
+        var child = await _context.Products
+            .FirstOrDefaultAsync(p =>
+                p.ProductId == relationship.ChildProductId &&
+                p.OrganisationId == organisationId);
+
+        if (child == null)
+        {
+            throw new InvalidOperationException(
+                "The conversion child product was not found.");
+        }
+
+        int parentDeduction = checked(
+            conversionDto.ParentQuantity *
+            conversionDto.UnitsPerPack);
+
+        int parentBefore = parent.QuantityInStock;
+
+        if (parentBefore < parentDeduction)
+        {
+            throw new InvalidOperationException(
+                $"Insufficient parent stock for {parent.ProductName}. " +
+                $"Required: {parentDeduction}. Available: {parentBefore}.");
+        }
+
+        int childBefore = child.QuantityInStock;
+
+        // Deduct parent stock atomically.
+        int parentUpdated = await _context.Products
+            .Where(p =>
+                p.ProductId == parent.ProductId &&
+                p.OrganisationId == organisationId &&
+                p.QuantityInStock >= parentDeduction)
+            .ExecuteUpdateAsync(setters =>
+                setters.SetProperty(
+                    p => p.QuantityInStock,
+                    p => p.QuantityInStock - parentDeduction));
+
+        if (parentUpdated != 1)
+        {
+            throw new InvalidOperationException(
+                $"Parent stock changed during conversion: {parent.ProductName}.");
+        }
+
+        // Add converted stock to child.
+        int childUpdated = await _context.Products
+            .Where(p =>
+                p.ProductId == child.ProductId &&
+                p.OrganisationId == organisationId)
+            .ExecuteUpdateAsync(setters =>
+                setters.SetProperty(
+                    p => p.QuantityInStock,
+                    p => p.QuantityInStock + conversionDto.ChildQuantity));
+
+        if (childUpdated != 1)
+        {
+            throw new InvalidOperationException(
+                "Unable to add converted stock to child product.");
+        }
+
+        var conversion = new StockConversion
+        {
+            OrganisationId = organisationId,
+            ConversionType = "Break",
+            ParentProductId = parent.ProductId,
+            ChildProductId = child.ProductId,
+            ParentQuantity = conversionDto.ParentQuantity,
+            UnitsPerParent = conversionDto.UnitsPerParent,
+            ChildQuantity = conversionDto.ChildQuantity,
+            PerformedByUserId = userId,
+            Notes = $"Offline conversion for sale {clientSaleId}.",
+            CreatedAt = DateTime.UtcNow
+        };
+
+        _context.StockConversions.Add(conversion);
+
+        _context.StockMovements.Add(new StockMovement
+        {
+            OrganisationId = organisationId,
+            ProductId = parent.ProductId,
+            QuantityChange = -parentDeduction,
+            StockBefore = parentBefore,
+            StockAfter = parentBefore - parentDeduction,
+            MovementType = "Conversion",
+            StockConversion = conversion,
+            Reference = clientSaleId,
+            Notes = "Parent stock converted during offline sale synchronisation.",
+            PerformedByUserId = userId,
+            CreatedAt = DateTime.UtcNow
+        });
+
+        _context.StockMovements.Add(new StockMovement
+        {
+            OrganisationId = organisationId,
+            ProductId = child.ProductId,
+            QuantityChange = conversionDto.ChildQuantity,
+            StockBefore = childBefore,
+            StockAfter = checked(childBefore + conversionDto.ChildQuantity),
+            MovementType = "Conversion",
+            StockConversion = conversion,
+            Reference = clientSaleId,
+            Notes = "Child stock received during offline sale synchronisation.",
+            PerformedByUserId = userId,
+            CreatedAt = DateTime.UtcNow
+        });
+    }
+}
+
+                // ==========================================
                 // 5. PROCESS EACH SALE ITEM
                 // ==========================================
 
@@ -322,7 +480,8 @@ if (stockOwner == null)
 // 7C. AUTOMATIC MULTI-PARENT REPLENISHMENT
 // ==========================================
 
-if (!dto.IsOfflineSync)
+if (!dto.IsOfflineSync &&
+    dto.StockConversions.Count == 0)
 {
     await ReplenishChildStockFromParentsAsync(
         product.ProductId,

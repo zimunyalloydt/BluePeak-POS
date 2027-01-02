@@ -269,6 +269,7 @@ export default function CashierScreen() {
 
  const getStockDisplay = (product: Product): string => {
     const stock = Number(
+        product.availableQuantity ??
         product.stockQuantityInStock ??
         product.quantityInStock ??
         0
@@ -340,6 +341,7 @@ export default function CashierScreen() {
     product.stockProductId ?? product.productId;
 
 const availableStock = Number(
+    product.availableQuantity ??
     product.stockQuantityInStock ??
     product.quantityInStock ??
     0
@@ -394,7 +396,12 @@ const alreadyUsed = getCartStockUsed(stockProductId);
     };
 
     const openQuantityModal = (product: Product) => {
-        const stock = Number(product.quantityInStock ?? 0);
+        const stock = Number(
+            product.availableQuantity ??
+            product.stockQuantityInStock ??
+            product.quantityInStock ??
+            0
+        );
 
         if (stock <= 0) {
             Alert.alert(
@@ -426,6 +433,7 @@ const alreadyUsed = getCartStockUsed(stockProductId);
 
 const availableStock =
     Number(
+        selectedProduct.availableQuantity ??
         selectedProduct.stockQuantityInStock ??
         selectedProduct.quantityInStock ??
         0
@@ -473,6 +481,7 @@ const confirmQuantity = () => {
         selectedProduct.productId;
 
     const availableStock = Number(
+        selectedProduct.availableQuantity ??
         selectedProduct.stockQuantityInStock ??
         selectedProduct.quantityInStock ??
         0
@@ -540,6 +549,7 @@ const alreadyUsed = currentCart
 const factor = target.unitsPerPackAtSale;
 
 const availableStock = Number(
+    target.product.availableQuantity ??
     target.product.stockQuantityInStock ??
     target.product.quantityInStock ??
     0
@@ -788,6 +798,7 @@ const availableStock = Number(
     const renderProduct = ({ item }: { item: Product }) => {
         const imageUrl = getImageUrl(item.imageUrl);
         const stock = Number(
+    item.availableQuantity ??
     item.stockQuantityInStock ??
     item.quantityInStock ??
     0
