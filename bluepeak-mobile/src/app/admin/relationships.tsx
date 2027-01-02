@@ -212,7 +212,7 @@ export default function PackagingRelationshipsScreen() {
 
                                 <Text style={styles.price}>
                                     {formatMoney(
-                                        item.parentSellingPricePerPack
+                                        item.parentSellingPrice
                                     )}
 
                                     <Text style={styles.priceCaption}>
@@ -282,82 +282,30 @@ export default function PackagingRelationshipsScreen() {
                                 </Pressable>
                             </View>
 
-                            {/* PRICING */}
-
-                            <View style={styles.infoSection}>
-                                <Text style={styles.infoHeading}>
-                                    PRICING INFORMATION
-                                </Text>
-
-                                <InfoRow
-                                    label="Pack selling price"
-                                    value={formatMoney(
-                                        item.parentSellingPricePerPack
-                                    )}
-                                />
-
-                                <InfoRow
-                                    label="Individual selling price"
-                                    value={formatMoney(
-                                        item.childSellingPrice
-                                    )}
-                                />
-
-                                <InfoRow
-                                    label="Cost per individual unit"
-                                    value={formatMoney(
-                                        item.costPricePerUnit
-                                    )}
-                                />
-
-                                <InfoRow
-                                    label="Cost per full pack"
-                                    value={formatMoney(
-                                        item.costPricePerUnit *
-                                        item.unitsPerParent
-                                    )}
-                                />
-
-                                <InfoRow
-                                    label="Profit per full pack"
-                                    value={formatMoney(
-                                        item.parentSellingPricePerPack -
-                                        item.costPricePerUnit *
-                                        item.unitsPerParent
-                                    )}
-                                    highlight
-                                />
-                            </View>
-
-                            {/* SHARED INVENTORY */}
+                            {/* PRODUCT STOCK */}
 
                             <View style={styles.stockSection}>
                                 <Text style={styles.infoHeading}>
-                                    SHARED INVENTORY
+                                    PRODUCT INVENTORY
                                 </Text>
 
                                 <View style={styles.stockGrid}>
                                     <StockBox
-                                        label="FULL PACKS"
-                                        value={item.packsInStock}
+                                        label="PARENT STOCK"
+                                        value={item.parentQuantityInStock}
                                     />
 
                                     <StockBox
-                                        label="LOOSE UNITS"
-                                        value={item.looseUnitsInStock}
-                                    />
-
-                                    <StockBox
-                                        label="TOTAL UNITS"
-                                        value={item.totalUnitsInStock}
+                                        label="CHILD STOCK"
+                                        value={item.childQuantityInStock}
                                     />
                                 </View>
 
                                 <Text style={styles.stockNote}>
-                                    Both products use the same
-                                    inventory balance. Selling a pack
-                                    deducts {item.unitsPerParent} units;
-                                    selling an individual deducts 1.
+                                    Stock balances are maintained separately.
+                                    When a child product requires replenishment,
+                                    eligible parent products can supply stock
+                                    through automatic conversion.
                                 </Text>
                             </View>
 

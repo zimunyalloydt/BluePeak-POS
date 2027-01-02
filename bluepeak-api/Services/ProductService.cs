@@ -515,14 +515,83 @@ public async Task<bool> DeleteAsync(int id)
 
     return true;
 }
+
 private async Task<List<ProductDto>> MapProductsToDtosAsync(
     List<Product> products)
 {
+    if (products.Count == 0)
+        return new List<ProductDto>();
+
+    int organisationId = CurrentOrganisationId;
+
+    var productIds = products
+        .Select(p => p.ProductId)
+        .ToList();
+
+    // Retrieve active relationships for the requested child products.
+    var relationships = await _context.ProductRelationships
+        .Where(r =>
+            r.OrganisationId == organisationId &&
+            r.IsActive &&
+            productIds.Contains(r.ChildProductId))
+        .Select(r => new
+        {
+            r.ChildProductId,
+            r.UnitsPerParent,
+            ParentStock = r.ParentProduct!.QuantityInStock,
+            ParentStockType = r.ParentProduct!.StockType,
+            ParentUnitsPerPack = r.ParentProduct!.UnitsPerPack,
+            ParentIsActive = r.ParentProduct!.IsActive
+        })
+        .ToListAsync();
+
+    var convertibleStock = new Dictionary<int, long>();
+
+    foreach (var relationship in relationships)
+    {
+        if (!relationship.ParentIsActive ||
+            relationship.UnitsPerParent <= 0)
+            continue;
+
+        int unitsPerPack =
+            relationship.ParentStockType == "Pack"
+                ? relationship.ParentUnitsPerPack
+                : 1;
+
+        if (unitsPerPack <= 0)
+            continue;
+
+        // Only complete parent SKUs can be converted.
+        long availableParentSkus =
+            Math.Max(0, relationship.ParentStock) / unitsPerPack;
+
+        long childUnits =
+            availableParentSkus * relationship.UnitsPerParent;
+
+        convertibleStock.TryGetValue(
+            relationship.ChildProductId,
+            out long current);
+
+        convertibleStock[relationship.ChildProductId] =
+            checked(current + childUnits);
+    }
+
     var result = new List<ProductDto>();
 
     foreach (var product in products)
     {
-        result.Add(MapToDto(product));
+        var dto = MapToDto(product);
+
+        convertibleStock.TryGetValue(
+            product.ProductId,
+            out long convertible);
+
+        long available =
+            Math.Max(0, product.QuantityInStock) + convertible;
+
+        dto.AvailableQuantity = checked((int)available);
+
+        result.Add(dto);
     }
 
     return result;
@@ -544,7 +613,6 @@ private static ProductDto MapToDto(Product product)
 
         Barcode = product.Barcode,
 
-        // Every product owns its own inventory.
         StockProductId = product.ProductId,
 
         StockQuantityInStock = stock,
@@ -565,6 +633,8 @@ private static ProductDto MapToDto(Product product)
 
         QuantityInStock = stock,
 
+        AvailableQuantity = stock,
+
         PacksInStock = product.StockType == "Pack"
             ? stock / unitsPerPack
             : 0,
@@ -578,4 +648,5 @@ private static ProductDto MapToDto(Product product)
         ImageUrl = product.ImageUrl
     };
 }
+
 }

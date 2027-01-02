@@ -1,537 +1,201 @@
-import { useState } from "react";
+import React, { useCallback, useMemo, useState } from "react";
+
 import {
     ActivityIndicator,
     Alert,
-    Image,
-    KeyboardAvoidingView,
-    Platform,
     Pressable,
+    RefreshControl,
     ScrollView,
     StyleSheet,
-    Switch,
     Text,
     TextInput,
     View,
 } from "react-native";
 
-import { useRouter } from "expo-router";
-import * as ImagePicker from "expo-image-picker";
+import { SafeAreaView } from "react-native-safe-area-context";
+import { useFocusEffect, useRouter } from "expo-router";
 
-import api from "../../services/api";
-import { createProductRelationship } from "../../services/inventoryService";
+import {
+    getProductsFromServer,
+    Product,
+} from "../../services/productService";
 
-type StockType = "SingleUnit" | "Pack";
+import {
+    createProductRelationship,
+} from "../../services/productRelationshipService";
 
-export default function CreateProduct() {
+export default function CreatePackagingRelationshipScreen() {
     const router = useRouter();
 
-    // ==========================================
-    // PARENT PRODUCT
-    // ==========================================
-
-    const [productCode, setProductCode] = useState("");
-    const [productName, setProductName] = useState("");
-    const [barcode, setBarcode] = useState("");
-
-    // Individual selling price.
-    // For Pack products, this is also assigned to the child.
-    const [sellingPrice, setSellingPrice] = useState("");
-
-    // Cost price per individual unit.
-    const [costPrice, setCostPrice] = useState("");
-
-    const [stockType, setStockType] =
-        useState<StockType>("SingleUnit");
-
-    const [quantityInStock, setQuantityInStock] =
-        useState("0");
-
-    const [unitsPerPack, setUnitsPerPack] =
-        useState("12");
-
-    // Selling price for one complete pack.
-    const [sellingPricePerPack, setSellingPricePerPack] =
-        useState("");
-
-    const [packQuantity, setPackQuantity] =
-        useState("0");
-
-    const [isActive, setIsActive] = useState(true);
-
-    const [selectedImage, setSelectedImage] =
-        useState<any>(null);
-
-    // ==========================================
-    // CHILD PRODUCT
-    // ==========================================
-
-    const [childCode, setChildCode] = useState("");
-    const [childName, setChildName] = useState("");
-    const [childBarcode, setChildBarcode] = useState("");
-
-    const [childIsActive, setChildIsActive] =
-        useState(true);
-
-    const [childImage, setChildImage] =
-        useState<any>(null);
-
+    const [products, setProducts] = useState<Product[]>([]);
+    const [loading, setLoading] = useState(true);
+    const [refreshing, setRefreshing] = useState(false);
     const [saving, setSaving] = useState(false);
 
-    const isPack = stockType === "Pack";
+    const [parentProduct, setParentProduct] =
+        useState<Product | null>(null);
 
-    // ==========================================
-    // IMAGE PICKERS
-    // ==========================================
+    const [childProduct, setChildProduct] =
+        useState<Product | null>(null);
 
-    const pickImage = async (
-        setter: (value: any) => void
-    ) => {
+    const [unitsPerParent, setUnitsPerParent] = useState("12");
+
+    const [parentSearch, setParentSearch] = useState("");
+    const [childSearch, setChildSearch] = useState("");
+
+    const [activeSelector, setActiveSelector] =
+        useState<"parent" | "child" | null>(null);
+
+    const loadProducts = useCallback(async () => {
         try {
-            const permission =
-                await ImagePicker.requestMediaLibraryPermissionsAsync();
+            const data = await getProductsFromServer();
 
-            if (!permission.granted) {
-                Alert.alert(
-                    "Permission Required",
-                    "Please allow access to your photos."
+            setProducts(
+                data.filter(product => product.isActive !== false)
+            );
+        } catch (error: any) {
+            console.error(
+                "Failed to load products:",
+                error?.response?.data || error
+            );
+
+            Alert.alert(
+                "Loading Failed",
+                error?.response?.data?.message ||
+                    "Could not load products from the server."
+            );
+        } finally {
+            setLoading(false);
+            setRefreshing(false);
+        }
+    }, []);
+
+    useFocusEffect(
+        useCallback(() => {
+            void loadProducts();
+        }, [loadProducts])
+    );
+
+    const refresh = async () => {
+        setRefreshing(true);
+        await loadProducts();
+    };
+
+    const parentProducts = useMemo(() => {
+        return products
+            .filter(product =>
+                product.stockType === "Pack" &&
+                product.productId !== childProduct?.productId
+            )
+            .filter(product => {
+                const query = parentSearch.toLowerCase().trim();
+
+                return (
+                    !query ||
+                    product.productName.toLowerCase().includes(query) ||
+                    product.productCode.toLowerCase().includes(query) ||
+                    (product.barcode || "").toLowerCase().includes(query)
                 );
-                return;
-            }
+            });
+    }, [products, parentSearch, childProduct]);
 
-            const result =
-                await ImagePicker.launchImageLibraryAsync({
-                    mediaTypes: ["images"],
-                    allowsEditing: true,
-                    aspect: [1, 1],
-                    quality: 0.8,
-                });
+    const childProducts = useMemo(() => {
+        return products
+            .filter(product =>
+                product.stockType === "SingleUnit" &&
+                product.productId !== parentProduct?.productId
+            )
+            .filter(product => {
+                const query = childSearch.toLowerCase().trim();
 
-            if (
-                !result.canceled &&
-                result.assets?.length
-            ) {
-                setter(result.assets[0]);
-            }
-        } catch (error) {
-            console.error(error);
+                return (
+                    !query ||
+                    product.productName.toLowerCase().includes(query) ||
+                    product.productCode.toLowerCase().includes(query) ||
+                    (product.barcode || "").toLowerCase().includes(query)
+                );
+            });
+    }, [products, childSearch, parentProduct]);
 
-            Alert.alert(
-                "Error",
-                "Could not select image."
-            );
-        }
+    const formatMoney = (value: number | null | undefined) => {
+        return `$${Number(value ?? 0).toFixed(2)}`;
     };
 
-    // ==========================================
-    // FORM DATA HELPER
-    // ==========================================
-
-    const buildFormData = (
-        fields: Record<string, string>,
-        image: any
-    ) => {
-        const formData = new FormData();
-
-        Object.entries(fields).forEach(
-            ([key, value]) => {
-                formData.append(key, value);
-            }
-        );
-
-        if (image?.uri) {
-            const uri = image.uri;
-
-            const fileName =
-                uri.split("/").pop() ||
-                "product.jpg";
-
-            const extension =
-                fileName
-                    .split(".")
-                    .pop()
-                    ?.toLowerCase();
-
-            let mimeType = "image/jpeg";
-
-            if (extension === "png") {
-                mimeType = "image/png";
-            } else if (extension === "webp") {
-                mimeType = "image/webp";
-            }
-
-            formData.append(
-                "Image",
-                {
-                    uri,
-                    name: fileName,
-                    type: mimeType,
-                } as any
-            );
+    const selectProduct = (product: Product) => {
+        if (activeSelector === "parent") {
+            setParentProduct(product);
+            setParentSearch("");
         }
 
-        return formData;
+        if (activeSelector === "child") {
+            setChildProduct(product);
+            setChildSearch("");
+        }
+
+        setActiveSelector(null);
     };
 
-    // ==========================================
-    // EXTRACT PRODUCT ID
-    // ==========================================
-
-    const extractProductId = (
-        responseData: any
-    ): number | null => {
-        const product =
-            responseData?.product ??
-            responseData?.data ??
-            responseData;
-
-        const id =
-            product?.productId ??
-            product?.ProductId ??
-            product?.id;
-
-        return Number.isInteger(Number(id)) &&
-            Number(id) > 0
-            ? Number(id)
-            : null;
-    };
-
-    // ==========================================
-    // CREATE PRODUCT
-    // ==========================================
-
-    const createProduct = async () => {
-
-        // --------------------------------------
-        // PARENT VALIDATION
-        // --------------------------------------
-
-        if (!productCode.trim()) {
+    const saveRelationship = async () => {
+        if (!parentProduct) {
             Alert.alert(
-                "Validation",
-                "Product code is required."
+                "Parent Required",
+                "Select a parent pack product."
             );
             return;
         }
 
-        if (!productName.trim()) {
+        if (!childProduct) {
             Alert.alert(
-                "Validation",
-                "Product name is required."
+                "Child Required",
+                "Select an individual child product."
             );
             return;
         }
 
-        const selling = Number(sellingPrice);
-
-        const cost =
-            costPrice.trim() === ""
-                ? null
-                : Number(costPrice);
-
-        if (
-            sellingPrice.trim() === "" ||
-            !Number.isFinite(selling) ||
-            selling < 0
-        ) {
+        if (parentProduct.productId === childProduct.productId) {
             Alert.alert(
-                "Validation",
-                "Enter a valid individual selling price."
+                "Invalid Relationship",
+                "A product cannot be related to itself."
             );
             return;
         }
 
         if (
-            cost !== null &&
-            (!Number.isFinite(cost) || cost < 0)
+            parentProduct.stockType !== "Pack" ||
+            childProduct.stockType !== "SingleUnit"
         ) {
             Alert.alert(
-                "Validation",
-                "Enter a valid cost price."
+                "Invalid Product Types",
+                "Select a Pack product as the parent and a SingleUnit product as the child."
             );
             return;
         }
 
-        const stock = Number(quantityInStock);
-        const units = Number(unitsPerPack);
-        const packPrice = Number(sellingPricePerPack);
-        const packs = Number(packQuantity);
-
-        // --------------------------------------
-        // PACK VALIDATION
-        // --------------------------------------
-
-        if (isPack) {
-
-            if (
-                !Number.isInteger(units) ||
-                units <= 0
-            ) {
-                Alert.alert(
-                    "Validation",
-                    "Units per pack must be a whole number greater than zero."
-                );
-                return;
-            }
-
-            if (
-                sellingPricePerPack.trim() === "" ||
-                !Number.isFinite(packPrice) ||
-                packPrice < 0
-            ) {
-                Alert.alert(
-                    "Validation",
-                    "Enter a valid selling price per pack."
-                );
-                return;
-            }
-
-            if (
-                packQuantity.trim() === "" ||
-                !Number.isInteger(packs) ||
-                packs < 0
-            ) {
-                Alert.alert(
-                    "Validation",
-                    "Pack quantity must be a whole number of zero or more."
-                );
-                return;
-            }
-
-            // Child information.
-
-            if (!childCode.trim()) {
-                Alert.alert(
-                    "Validation",
-                    "Child product code is required."
-                );
-                return;
-            }
-
-            if (!childName.trim()) {
-                Alert.alert(
-                    "Validation",
-                    "Child product name is required."
-                );
-                return;
-            }
-
-            if (
-                childCode.trim().toLowerCase() ===
-                productCode.trim().toLowerCase()
-            ) {
-                Alert.alert(
-                    "Validation",
-                    "Parent and child product codes must be different."
-                );
-                return;
-            }
-
-        } else {
-
-            if (
-                !Number.isInteger(stock) ||
-                stock < 0
-            ) {
-                Alert.alert(
-                    "Validation",
-                    "Stock must be a whole number of zero or more."
-                );
-                return;
-            }
-        }
-
-        // --------------------------------------
-        // CALCULATED VALUES
-        // --------------------------------------
-
-        const totalIndividualStock = isPack
-            ? packs * units
-            : stock;
+        const quantity = Number(unitsPerParent);
 
         if (
-            !Number.isSafeInteger(totalIndividualStock) ||
-            totalIndividualStock < 0
+            !Number.isInteger(quantity) ||
+            quantity <= 0
         ) {
             Alert.alert(
-                "Validation",
-                "Calculated stock quantity is invalid."
+                "Invalid Quantity",
+                "Units per parent must be a positive whole number."
             );
             return;
         }
-
-        // --------------------------------------
-        // START CREATION
-        // --------------------------------------
-
-        setSaving(true);
 
         try {
-            let childProductId: number | null = null;
+            setSaving(true);
 
-            // ==================================
-            // STEP 1: CREATE CHILD PRODUCT
-            // ==================================
-
-            if (isPack) {
-
-                const childFields: Record<string, string> = {
-                    ProductCode: childCode.trim(),
-
-                    ProductName: childName.trim(),
-
-                    Barcode: childBarcode.trim(),
-
-                    // Reuse individual selling price.
-                    SellingPrice: String(selling),
-
-                    // Reuse individual cost price.
-                    ...(cost !== null
-                        ? { CostPrice: String(cost) }
-                        : {}),
-
-                    StockType: "SingleUnit",
-
-                    UnitsPerPack: "1",
-
-                    // Parent owns the inventory.
-                    QuantityInStock: "0",
-
-                    IsActive: String(childIsActive),
-                };
-
-                const childFormData = buildFormData(
-                    childFields,
-                    childImage
-                );
-
-                const childResponse = await api.post(
-                    "/Product",
-                    childFormData,
-                    {
-                        headers: {
-                            "Content-Type":
-                                "multipart/form-data",
-                        },
-                    }
-                );
-
-                childProductId = extractProductId(
-                    childResponse.data
-                );
-
-                if (!childProductId) {
-                    throw new Error(
-                        "Child product was created but its ID could not be retrieved."
-                    );
-                }
-            }
-
-            // ==================================
-            // STEP 2: CREATE PARENT PRODUCT
-            // ==================================
-
-            const parentFields: Record<string, string> = {
-                ProductCode: productCode.trim(),
-
-                ProductName: productName.trim(),
-
-                Barcode: barcode.trim(),
-
-                // Individual selling price.
-                SellingPrice: String(selling),
-
-                StockType: stockType,
-
-                UnitsPerPack: String(
-                    isPack ? units : 1
-                ),
-
-                IsActive: String(isActive),
-            };
-
-            if (cost !== null) {
-                parentFields.CostPrice = String(cost);
-            }
-
-            if (isPack) {
-
-                // Complete pack selling price.
-                parentFields.SellingPricePerPack =
-                    String(packPrice);
-
-                // Number of complete packs.
-                parentFields.PackQuantity =
-                    String(packs);
-
-                // Backend calculates:
-                // PackQuantity * UnitsPerPack.
-                parentFields.QuantityInStock = "0";
-
-            } else {
-
-                parentFields.QuantityInStock =
-                    String(stock);
-            }
-
-            const parentFormData = buildFormData(
-                parentFields,
-                selectedImage
-            );
-
-            const parentResponse = await api.post(
-                "/Product",
-                parentFormData,
-                {
-                    headers: {
-                        "Content-Type":
-                            "multipart/form-data",
-                    },
-                }
-            );
-
-            const parentProductId = extractProductId(
-                parentResponse.data
-            );
-
-            if (!parentProductId) {
-                throw new Error(
-                    "Parent product was created but its ID could not be retrieved."
-                );
-            }
-
-            // ==================================
-            // STEP 3: CREATE RELATIONSHIP
-            // ==================================
-
-            if (isPack) {
-
-                if (!childProductId) {
-                    throw new Error(
-                        "Child product ID is missing."
-                    );
-                }
-
-                await createProductRelationship({
-                    parentProductId,
-                    childProductId,
-                    unitsPerParent: units,
-                });
-            }
-
-            // ==================================
-            // SUCCESS
-            // ==================================
+            await createProductRelationship({
+                parentProductId: parentProduct.productId,
+                childProductId: childProduct.productId,
+                unitsPerParent: quantity,
+            });
 
             Alert.alert(
-                "Success",
-
-                isPack
-                    ? (
-                        "Pack product, child product and packaging relationship created successfully.\n\n" +
-                        `Total individual units: ${totalIndividualStock}`
-                    )
-                    : "Product created successfully.",
-
+                "Relationship Created",
+                `${parentProduct.productName} is now linked to ${childProduct.productName}.`,
                 [
                     {
                         text: "OK",
@@ -539,807 +203,685 @@ export default function CreateProduct() {
                     },
                 ]
             );
-
         } catch (error: any) {
-
             console.error(
-                "CREATE PRODUCT DIAGNOSTICS:",
-                {
-                    message: error?.message,
-                    code: error?.code,
-                    status: error?.response?.status,
-                    response: error?.response?.data,
-                    url: error?.config?.url,
-                    baseURL: error?.config?.baseURL,
-                    method: error?.config?.method,
-                }
+                "Relationship creation failed:",
+                error?.response?.data || error
             );
-
-            const responseData =
-                error?.response?.data;
 
             const message =
-                typeof responseData === "string"
-                    ? responseData
-                    : responseData?.message ||
-                      responseData?.title ||
-                      error?.message ||
-                      "Failed to create product.";
+                error?.response?.data?.message ||
+                error?.response?.data?.title ||
+                error?.message ||
+                "Could not create the packaging relationship.";
 
-            Alert.alert(
-                "Create Product Failed",
-                message
-            );
-
+            Alert.alert("Creation Failed", message);
         } finally {
             setSaving(false);
         }
     };
 
-    // ==========================================
-    // CALCULATIONS
-    // ==========================================
+    const renderProductSelector = (
+        product: Product | null,
+        type: "parent" | "child"
+    ) => {
+        const isParent = type === "parent";
 
-    const individualProfit =
-        Number(sellingPrice || 0) -
-        Number(costPrice || 0);
+        return (
+            <View style={styles.selectionCard}>
+                <View style={styles.selectionHeader}>
+                    <Text style={styles.selectionLabel}>
+                        {isParent ? "PARENT PRODUCT" : "CHILD PRODUCT"}
+                    </Text>
 
-    const packProfit =
-        Number(sellingPricePerPack || 0) -
-        Number(costPrice || 0) *
-            Number(unitsPerPack || 0);
+                    <View
+                        style={[
+                            styles.badge,
+                            isParent ? styles.packBadge : styles.unitBadge,
+                        ]}
+                    >
+                        <Text style={styles.badgeText}>
+                            {isParent ? "PACK" : "SINGLE UNIT"}
+                        </Text>
+                    </View>
+                </View>
 
-    const totalIndividualStock = isPack
-        ? Number(packQuantity || 0) *
-          Number(unitsPerPack || 0)
-        : Number(quantityInStock || 0);
+                {product ? (
+                    <View style={styles.selectedProduct}>
+                        <View style={styles.selectedProductInfo}>
+                            <Text style={styles.productName}>
+                                {product.productName}
+                            </Text>
 
-    // ==========================================
-    // UI
-    // ==========================================
+                            <Text style={styles.productCode}>
+                                Code: {product.productCode}
+                            </Text>
+
+                            <Text style={styles.productDetail}>
+                                Selling price: {formatMoney(
+                                    product.sellingPrice
+                                )}
+                            </Text>
+
+                            <Text style={styles.productDetail}>
+                                Stock: {product.quantityInStock} individual units
+                            </Text>
+
+                            {isParent && (
+                                <Text style={styles.productDetail}>
+                                    Units per pack: {product.unitsPerPack}
+                                </Text>
+                            )}
+                        </View>
+
+                        <Pressable
+                            onPress={() => {
+                                if (isParent) {
+                                    setParentProduct(null);
+                                } else {
+                                    setChildProduct(null);
+                                }
+                            }}
+                        >
+                            <Text style={styles.removeText}>
+                                Remove
+                            </Text>
+                        </Pressable>
+                    </View>
+                ) : (
+                    <Text style={styles.emptySelection}>
+                        No product selected.
+                    </Text>
+                )}
+
+                <Pressable
+                    style={styles.selectButton}
+                    onPress={() => {
+                        setActiveSelector(type);
+                    }}
+                >
+                    <Text style={styles.selectButtonText}>
+                        {product ? "Change Product" : "Select Product"}
+                    </Text>
+                </Pressable>
+            </View>
+        );
+    };
+
+    const availableProducts =
+        activeSelector === "parent"
+            ? parentProducts
+            : childProducts;
+
+    if (loading) {
+        return (
+            <SafeAreaView style={styles.loadingContainer}>
+                <ActivityIndicator
+                    size="large"
+                    color="#6EE7F9"
+                />
+
+                <Text style={styles.loadingText}>
+                    Loading products...
+                </Text>
+            </SafeAreaView>
+        );
+    }
 
     return (
-        <KeyboardAvoidingView
-            style={styles.container}
-            behavior={
-                Platform.OS === "ios"
-                    ? "padding"
-                    : undefined
-            }
-        >
+        <SafeAreaView style={styles.container}>
             <ScrollView
                 contentContainerStyle={styles.content}
+                refreshControl={
+                    <RefreshControl
+                        refreshing={refreshing}
+                        onRefresh={refresh}
+                        tintColor="#6EE7F9"
+                    />
+                }
                 keyboardShouldPersistTaps="handled"
             >
-
-                {/* HEADER */}
-
                 <View style={styles.header}>
                     <Pressable
+                        style={styles.backButton}
                         onPress={() => router.back()}
                     >
-                        <Text style={styles.back}>
+                        <Text style={styles.backText}>
                             ← Back
                         </Text>
                     </Pressable>
 
+                    <Text style={styles.eyebrow}>
+                        INVENTORY MANAGEMENT
+                    </Text>
+
                     <Text style={styles.title}>
-                        Add Product
+                        Create Relationship
                     </Text>
 
-                    <View style={{ width: 50 }} />
+                    <Text style={styles.subtitle}>
+                        Link existing products to define how
+                        packaging stock is converted into individual units.
+                    </Text>
                 </View>
 
-                {/* PARENT IMAGE */}
+                <View style={styles.infoCard}>
+                    <Text style={styles.infoTitle}>
+                        How this works
+                    </Text>
 
-                <View style={styles.imageCard}>
-                    {selectedImage?.uri ? (
-                        <Image
-                            source={{
-                                uri: selectedImage.uri,
-                            }}
-                            style={styles.image}
-                        />
-                    ) : (
-                        <View style={styles.imagePlaceholder}>
-                            <Text style={styles.placeholderText}>
-                                No Image
-                            </Text>
-                        </View>
-                    )}
-
-                    <Pressable
-                        style={styles.imageButton}
-                        onPress={() =>
-                            pickImage(setSelectedImage)
-                        }
-                    >
-                        <Text style={styles.imageButtonText}>
-                            {selectedImage
-                                ? "Change Image"
-                                : "Choose Product Image"}
-                        </Text>
-                    </Pressable>
+                    <Text style={styles.infoText}>
+                        Select an existing pack product and link it
+                        to an individual product. You can link multiple
+                        parent products to the same child product.
+                    </Text>
                 </View>
 
-                {/* PARENT INFORMATION */}
+                {renderProductSelector(parentProduct, "parent")}
 
-                <View style={styles.card}>
-                    <Text style={styles.sectionTitle}>
-                        {isPack
-                            ? "Pack / Box Product"
-                            : "Product Information"}
+                <View style={styles.arrowContainer}>
+                    <Text style={styles.arrowText}>↓</Text>
+                    <Text style={styles.arrowCaption}>
+                        PACKAGING CONVERSION
                     </Text>
-
-                    <Text style={styles.label}>
-                        Product Code *
-                    </Text>
-
-                    <TextInput
-                        style={styles.input}
-                        value={productCode}
-                        onChangeText={setProductCode}
-                        placeholder="e.g. PROD001"
-                        autoCapitalize="characters"
-                    />
-
-                    <Text style={styles.label}>
-                        Product Name *
-                    </Text>
-
-                    <TextInput
-                        style={styles.input}
-                        value={productName}
-                        onChangeText={setProductName}
-                        placeholder="e.g. Coca Cola Carton"
-                    />
-
-                    <Text style={styles.label}>
-                        Barcode
-                    </Text>
-
-                    <TextInput
-                        style={styles.input}
-                        value={barcode}
-                        onChangeText={setBarcode}
-                        placeholder="Optional barcode"
-                        keyboardType="numeric"
-                    />
                 </View>
 
-                {/* STOCK CONFIGURATION */}
+                {renderProductSelector(childProduct, "child")}
 
-                <View style={styles.card}>
-                    <Text style={styles.sectionTitle}>
-                        Stock Configuration
+                <View style={styles.quantityCard}>
+                    <Text style={styles.selectionLabel}>
+                        UNITS PER PARENT
                     </Text>
 
-                    <Text style={styles.label}>
-                        How is this product stocked?
+                    <Text style={styles.quantityDescription}>
+                        How many child products are contained in one
+                        parent product?
                     </Text>
 
-                    <View style={styles.typeSelector}>
+                    <TextInput
+                        style={styles.quantityInput}
+                        value={unitsPerParent}
+                        onChangeText={setUnitsPerParent}
+                        keyboardType="number-pad"
+                        placeholder="Enter quantity"
+                        placeholderTextColor="#64748B"
+                    />
 
-                        <Pressable
-                            style={[
-                                styles.typeOption,
-                                !isPack &&
-                                    styles.typeOptionActive,
-                            ]}
-                            onPress={() =>
-                                setStockType("SingleUnit")
-                            }
-                        >
-                            <Text
-                                style={[
-                                    styles.typeOptionText,
-                                    !isPack &&
-                                        styles.typeOptionTextActive,
-                                ]}
-                            >
-                                Single Unit
-                            </Text>
-
-                            <Text
-                                style={[
-                                    styles.typeDescription,
-                                    !isPack &&
-                                        styles.typeDescriptionActive,
-                                ]}
-                            >
-                                Individual item only
-                            </Text>
-                        </Pressable>
-
-                        <Pressable
-                            style={[
-                                styles.typeOption,
-                                isPack &&
-                                    styles.typeOptionActive,
-                            ]}
-                            onPress={() =>
-                                setStockType("Pack")
-                            }
-                        >
-                            <Text
-                                style={[
-                                    styles.typeOptionText,
-                                    isPack &&
-                                        styles.typeOptionTextActive,
-                                ]}
-                            >
-                                Pack / Box
-                            </Text>
-
-                            <Text
-                                style={[
-                                    styles.typeDescription,
-                                    isPack &&
-                                        styles.typeDescriptionActive,
-                                ]}
-                            >
-                                Contains child units
-                            </Text>
-                        </Pressable>
-
-                    </View>
-
-                    {isPack ? (
-                        <>
-
-                            <Text style={styles.label}>
-                                Units Per Pack *
-                            </Text>
-
-                            <TextInput
-                                style={styles.input}
-                                value={unitsPerPack}
-                                onChangeText={setUnitsPerPack}
-                                placeholder="e.g. 12"
-                                keyboardType="number-pad"
-                            />
-
-                            <Text style={styles.helperText}>
-                                Number of individual units inside one pack.
-                            </Text>
-
-                            <Text style={styles.label}>
-                                Number of Packs in Stock *
-                            </Text>
-
-                            <TextInput
-                                style={styles.input}
-                                value={packQuantity}
-                                onChangeText={setPackQuantity}
-                                placeholder="e.g. 10"
-                                keyboardType="number-pad"
-                            />
-
-                            <View style={styles.stockSummary}>
-                                <Text style={styles.stockSummaryLabel}>
-                                    Total Individual Units
-                                </Text>
-
-                                <Text style={styles.stockSummaryValue}>
-                                    {Number.isSafeInteger(totalIndividualStock)
-                                        ? totalIndividualStock
-                                        : 0}
-                                </Text>
-                            </View>
-
-                            <Text style={styles.helperText}>
-                                Automatically calculated from packs in stock × units per pack.
-                                This becomes the shared inventory for the parent and child products.
-                            </Text>
-
-                        </>
-                    ) : (
-                        <>
-                            <Text style={styles.label}>
-                                Individual Units in Stock
-                            </Text>
-
-                            <TextInput
-                                style={styles.input}
-                                value={quantityInStock}
-                                onChangeText={setQuantityInStock}
-                                placeholder="0"
-                                keyboardType="number-pad"
-                            />
-                        </>
-                    )}
+                    <Text style={styles.quantityExample}>
+                        Example: If one carton contains 12 bottles,
+                        enter 12.
+                    </Text>
                 </View>
 
-                {/* PRICING */}
-
-                <View style={styles.card}>
-                    <Text style={styles.sectionTitle}>
-                        Pricing
-                    </Text>
-
-                    <Text style={styles.label}>
-                        Individual Selling Price *
-                    </Text>
-
-                    <TextInput
-                        style={styles.input}
-                        value={sellingPrice}
-                        onChangeText={setSellingPrice}
-                        placeholder="0.00"
-                        keyboardType="decimal-pad"
-                    />
-
-                    <Text style={styles.helperText}>
-                        Price charged when selling one individual item.
-                        This price is automatically assigned to the child product.
-                    </Text>
-
-                    {isPack && (
-                        <>
-                            <Text style={styles.label}>
-                                Selling Price Per Pack *
-                            </Text>
-
-                            <TextInput
-                                style={styles.input}
-                                value={sellingPricePerPack}
-                                onChangeText={setSellingPricePerPack}
-                                placeholder="0.00"
-                                keyboardType="decimal-pad"
-                            />
-
-                            <Text style={styles.helperText}>
-                                Price charged when selling one complete pack.
-                            </Text>
-                        </>
-                    )}
-
-                    <Text style={styles.label}>
-                        Cost Price Per Individual Unit (Optional)
-                    </Text>
-
-                    <TextInput
-                        style={styles.input}
-                        value={costPrice}
-                        onChangeText={setCostPrice}
-                        placeholder="0.00"
-                        keyboardType="decimal-pad"
-                    />
-
-                    <View style={styles.profitBox}>
-                        <Text style={styles.profitLabel}>
-                            Individual Profit
+                {parentProduct && childProduct && (
+                    <View style={styles.previewCard}>
+                        <Text style={styles.previewTitle}>
+                            RELATIONSHIP PREVIEW
                         </Text>
 
-                        <Text style={styles.profitValue}>
-                            ${individualProfit.toFixed(2)}
+                        <Text style={styles.previewProduct}>
+                            {parentProduct.productName}
+                        </Text>
+
+                        <Text style={styles.previewArrow}>
+                            ↓
+                        </Text>
+
+                        <Text style={styles.previewRatio}>
+                            1 parent = {unitsPerParent || "?"} child units
+                        </Text>
+
+                        <Text style={styles.previewProduct}>
+                            {childProduct.productName}
                         </Text>
                     </View>
-
-                    {isPack && (
-                        <View style={styles.profitBox}>
-                            <Text style={styles.profitLabel}>
-                                Pack Profit
-                            </Text>
-
-                            <Text style={styles.profitValue}>
-                                ${packProfit.toFixed(2)}
-                            </Text>
-                        </View>
-                    )}
-                </View>
-
-                {/* CHILD PRODUCT */}
-
-                {isPack && (
-                    <>
-                        <View style={styles.dividerCard}>
-                            <Text style={styles.dividerTitle}>
-                                Child Product (Individual Unit)
-                            </Text>
-
-                            <Text style={styles.dividerSubtitle}>
-                                This individual product will be created automatically
-                                and linked to the parent pack.
-                                Its selling price, cost price and stock
-                                are inherited from the parent configuration.
-                            </Text>
-                        </View>
-
-                        {/* CHILD IMAGE */}
-
-                        <View style={styles.imageCard}>
-                            {childImage?.uri ? (
-                                <Image
-                                    source={{
-                                        uri: childImage.uri,
-                                    }}
-                                    style={styles.image}
-                                />
-                            ) : (
-                                <View style={styles.imagePlaceholder}>
-                                    <Text style={styles.placeholderText}>
-                                        No Image
-                                    </Text>
-                                </View>
-                            )}
-
-                            <Pressable
-                                style={styles.imageButton}
-                                onPress={() =>
-                                    pickImage(setChildImage)
-                                }
-                            >
-                                <Text style={styles.imageButtonText}>
-                                    {childImage
-                                        ? "Change Child Image"
-                                        : "Choose Child Image"}
-                                </Text>
-                            </Pressable>
-                        </View>
-
-                        {/* CHILD INFORMATION */}
-
-                        <View style={styles.card}>
-                            <Text style={styles.sectionTitle}>
-                                Child Product Information
-                            </Text>
-
-                            <Text style={styles.label}>
-                                Child Product Code *
-                            </Text>
-
-                            <TextInput
-                                style={styles.input}
-                                value={childCode}
-                                onChangeText={setChildCode}
-                                placeholder="e.g. PROD001-SU"
-                                autoCapitalize="characters"
-                            />
-
-                            <Text style={styles.label}>
-                                Child Product Name *
-                            </Text>
-
-                            <TextInput
-                                style={styles.input}
-                                value={childName}
-                                onChangeText={setChildName}
-                                placeholder="e.g. Coca Cola 500ml"
-                            />
-
-                            <Text style={styles.label}>
-                                Child Barcode
-                            </Text>
-
-                            <TextInput
-                                style={styles.input}
-                                value={childBarcode}
-                                onChangeText={setChildBarcode}
-                                placeholder="Optional barcode"
-                                keyboardType="numeric"
-                            />
-
-                            <View style={styles.statusRow}>
-                                <View>
-                                    <Text style={styles.statusTitle}>
-                                        Child Product Active
-                                    </Text>
-
-                                    <Text style={styles.statusDescription}>
-                                        Active child products can be sold.
-                                    </Text>
-                                </View>
-
-                                <Switch
-                                    value={childIsActive}
-                                    onValueChange={setChildIsActive}
-                                />
-                            </View>
-                        </View>
-                    </>
                 )}
-
-                {/* PARENT STATUS */}
-
-                <View style={styles.card}>
-                    <View style={styles.statusRow}>
-                        <View>
-                            <Text style={styles.statusTitle}>
-                                {isPack
-                                    ? "Pack Product Active"
-                                    : "Product Active"}
-                            </Text>
-
-                            <Text style={styles.statusDescription}>
-                                Active products can be sold.
-                            </Text>
-                        </View>
-
-                        <Switch
-                            value={isActive}
-                            onValueChange={setIsActive}
-                        />
-                    </View>
-                </View>
-
-                {/* CREATE BUTTON */}
 
                 <Pressable
                     style={[
-                        styles.createButton,
-                        saving && styles.disabled,
+                        styles.saveButton,
+                        saving && styles.disabledButton,
                     ]}
-                    onPress={createProduct}
+                    onPress={saveRelationship}
                     disabled={saving}
                 >
                     {saving ? (
-                        <ActivityIndicator color="#fff" />
+                        <ActivityIndicator color="#06131D" />
                     ) : (
-                        <Text style={styles.createButtonText}>
-                            {isPack
-                                ? "Create Pack + Child + Relationship"
-                                : "Create Product"}
+                        <Text style={styles.saveButtonText}>
+                            Create Relationship
                         </Text>
                     )}
                 </Pressable>
 
+                <Pressable
+                    style={styles.cancelButton}
+                    onPress={() => router.back()}
+                    disabled={saving}
+                >
+                    <Text style={styles.cancelButtonText}>
+                        Cancel
+                    </Text>
+                </Pressable>
             </ScrollView>
-        </KeyboardAvoidingView>
+
+            {activeSelector && (
+                <View style={styles.modalOverlay}>
+                    <View style={styles.selectorModal}>
+                        <View style={styles.modalHeader}>
+                            <Text style={styles.modalTitle}>
+                                Select {activeSelector === "parent"
+                                    ? "Parent Product"
+                                    : "Child Product"}
+                            </Text>
+
+                            <Pressable
+                                onPress={() => setActiveSelector(null)}
+                            >
+                                <Text style={styles.closeText}>
+                                    ✕
+                                </Text>
+                            </Pressable>
+                        </View>
+
+                        <TextInput
+                            style={styles.searchInput}
+                            placeholder="Search by name, code or barcode"
+                            placeholderTextColor="#64748B"
+                            value={
+                                activeSelector === "parent"
+                                    ? parentSearch
+                                    : childSearch
+                            }
+                            onChangeText={
+                                activeSelector === "parent"
+                                    ? setParentSearch
+                                    : setChildSearch
+                            }
+                        />
+
+                        <ScrollView
+                            style={styles.productList}
+                            keyboardShouldPersistTaps="handled"
+                        >
+                            {availableProducts.length === 0 ? (
+                                <Text style={styles.noProducts}>
+                                    No matching products found.
+                                </Text>
+                            ) : (
+                                availableProducts.map(product => (
+                                    <Pressable
+                                        key={product.productId}
+                                        style={styles.productOption}
+                                        onPress={() => selectProduct(product)}
+                                    >
+                                        <View style={styles.optionInfo}>
+                                            <Text style={styles.optionName}>
+                                                {product.productName}
+                                            </Text>
+
+                                            <Text style={styles.optionCode}>
+                                                {product.productCode}
+                                            </Text>
+
+                                            <Text style={styles.optionDetail}>
+                                                {formatMoney(product.sellingPrice)}
+                                                {"  "}•{"  "}
+                                                Stock: {product.quantityInStock}
+                                            </Text>
+
+                                            {product.stockType === "Pack" && (
+                                                <Text style={styles.optionDetail}>
+                                                    {product.unitsPerPack} units per pack
+                                                </Text>
+                                            )}
+                                        </View>
+
+                                        <Text style={styles.chooseText}>
+                                            Select →
+                                        </Text>
+                                    </Pressable>
+                                ))
+                            )}
+                        </ScrollView>
+                    </View>
+                </View>
+            )}
+        </SafeAreaView>
     );
 }
 
 const styles = StyleSheet.create({
     container: {
         flex: 1,
-        backgroundColor: "#f5f7fa",
+        backgroundColor: "#07111F",
     },
-
     content: {
         padding: 20,
         paddingBottom: 50,
     },
-
-    header: {
-        flexDirection: "row",
-        alignItems: "center",
-        justifyContent: "space-between",
-        marginBottom: 20,
-    },
-
-    back: {
-        color: "#2563eb",
-        fontWeight: "700",
-        fontSize: 16,
-    },
-
-    title: {
-        fontSize: 22,
-        fontWeight: "800",
-        color: "#111827",
-    },
-
-    imageCard: {
-        backgroundColor: "#fff",
-        borderRadius: 16,
-        padding: 20,
-        alignItems: "center",
-        marginBottom: 16,
-    },
-
-    image: {
-        width: 180,
-        height: 180,
-        borderRadius: 16,
-    },
-
-    imagePlaceholder: {
-        width: 180,
-        height: 180,
-        borderRadius: 16,
-        backgroundColor: "#e5e7eb",
+    loadingContainer: {
+        flex: 1,
+        backgroundColor: "#07111F",
         justifyContent: "center",
         alignItems: "center",
     },
-
-    placeholderText: {
-        color: "#64748b",
-        fontWeight: "600",
-    },
-
-    imageButton: {
-        marginTop: 12,
-        backgroundColor: "#e0e7ff",
-        paddingHorizontal: 18,
-        paddingVertical: 10,
-        borderRadius: 10,
-    },
-
-    imageButtonText: {
-        color: "#3730a3",
-        fontWeight: "700",
-    },
-
-    card: {
-        backgroundColor: "#fff",
-        borderRadius: 16,
-        padding: 18,
-        marginBottom: 16,
-        elevation: 2,
-    },
-
-    sectionTitle: {
-        fontSize: 18,
-        fontWeight: "800",
-        color: "#111827",
-        marginBottom: 14,
-    },
-
-    label: {
-        fontSize: 13,
-        fontWeight: "700",
-        color: "#475569",
-        marginBottom: 7,
-        marginTop: 10,
-    },
-
-    input: {
-        height: 48,
-        borderWidth: 1,
-        borderColor: "#d1d5db",
-        borderRadius: 10,
-        paddingHorizontal: 14,
-        fontSize: 15,
-        color: "#111827",
-        backgroundColor: "#fff",
-    },
-
-    helperText: {
-        fontSize: 12,
-        color: "#64748b",
-        marginTop: 6,
-        lineHeight: 18,
-    },
-
-    typeSelector: {
-        flexDirection: "row",
-        gap: 10,
-        marginTop: 4,
-    },
-
-    typeOption: {
-        flex: 1,
-        borderWidth: 1,
-        borderColor: "#d1d5db",
-        borderRadius: 12,
-        padding: 13,
-        backgroundColor: "#fff",
-    },
-
-    typeOptionActive: {
-        borderColor: "#2563eb",
-        backgroundColor: "#eff6ff",
-    },
-
-    typeOptionText: {
-        fontSize: 14,
-        fontWeight: "800",
-        color: "#475569",
-        textAlign: "center",
-    },
-
-    typeOptionTextActive: {
-        color: "#1d4ed8",
-    },
-
-    typeDescription: {
-        fontSize: 11,
-        color: "#64748b",
-        textAlign: "center",
-        marginTop: 5,
-    },
-
-    typeDescriptionActive: {
-        color: "#1d4ed8",
-    },
-
-    stockSummary: {
-        marginTop: 16,
-        padding: 14,
-        borderRadius: 10,
-        backgroundColor: "#eff6ff",
-        flexDirection: "row",
-        justifyContent: "space-between",
-        alignItems: "center",
-    },
-
-    stockSummaryLabel: {
-        color: "#1e40af",
-        fontWeight: "700",
-    },
-
-    stockSummaryValue: {
-        color: "#1d4ed8",
-        fontSize: 20,
-        fontWeight: "800",
-    },
-
-    profitBox: {
-        marginTop: 16,
-        padding: 14,
-        borderRadius: 10,
-        backgroundColor: "#f0fdf4",
-        flexDirection: "row",
-        justifyContent: "space-between",
-    },
-
-    profitLabel: {
-        color: "#166534",
-        fontWeight: "700",
-    },
-
-    profitValue: {
-        color: "#15803d",
-        fontSize: 17,
-        fontWeight: "800",
-    },
-
-    statusRow: {
-        flexDirection: "row",
-        alignItems: "center",
-        justifyContent: "space-between",
+    loadingText: {
+        color: "#94A3B8",
         marginTop: 14,
     },
-
-    statusTitle: {
+    header: {
+        marginBottom: 24,
+    },
+    backButton: {
+        alignSelf: "flex-start",
+        marginBottom: 25,
+    },
+    backText: {
+        color: "#6EE7F9",
         fontSize: 15,
-        fontWeight: "700",
-        color: "#111827",
+        fontWeight: "600",
     },
-
-    statusDescription: {
-        fontSize: 12,
-        color: "#64748b",
-        marginTop: 3,
-    },
-
-    dividerCard: {
-        backgroundColor: "#fef3c7",
-        borderRadius: 16,
-        padding: 16,
-        marginBottom: 16,
-        borderWidth: 1,
-        borderColor: "#fcd34d",
-    },
-
-    dividerTitle: {
-        fontSize: 16,
+    eyebrow: {
+        color: "#6EE7F9",
+        fontSize: 11,
         fontWeight: "800",
-        color: "#92400e",
+        letterSpacing: 2,
+        marginBottom: 9,
     },
-
-    dividerSubtitle: {
-        fontSize: 12,
-        color: "#78350f",
-        marginTop: 6,
-        lineHeight: 18,
+    title: {
+        color: "#F8FAFC",
+        fontSize: 27,
+        fontWeight: "800",
     },
-
-    createButton: {
-        height: 52,
-        borderRadius: 12,
-        backgroundColor: "#2563eb",
+    subtitle: {
+        color: "#94A3B8",
+        fontSize: 14,
+        lineHeight: 21,
+        marginTop: 9,
+    },
+    infoCard: {
+        backgroundColor: "#102337",
+        borderColor: "#1E4560",
+        borderWidth: 1,
+        borderRadius: 15,
+        padding: 17,
+        marginBottom: 22,
+    },
+    infoTitle: {
+        color: "#6EE7F9",
+        fontSize: 14,
+        fontWeight: "800",
+        marginBottom: 7,
+    },
+    infoText: {
+        color: "#CBD5E1",
+        fontSize: 13,
+        lineHeight: 20,
+    },
+    selectionCard: {
+        backgroundColor: "#101D2D",
+        borderColor: "#26394F",
+        borderWidth: 1,
+        borderRadius: 16,
+        padding: 17,
+    },
+    selectionHeader: {
+        flexDirection: "row",
+        justifyContent: "space-between",
         alignItems: "center",
-        justifyContent: "center",
+        marginBottom: 16,
     },
-
-    disabled: {
+    selectionLabel: {
+        color: "#94A3B8",
+        fontSize: 11,
+        fontWeight: "800",
+        letterSpacing: 1,
+    },
+    badge: {
+        paddingHorizontal: 10,
+        paddingVertical: 5,
+        borderRadius: 7,
+    },
+    packBadge: {
+        backgroundColor: "#173E5C",
+    },
+    unitBadge: {
+        backgroundColor: "#244331",
+    },
+    badgeText: {
+        color: "#E2E8F0",
+        fontSize: 9,
+        fontWeight: "800",
+    },
+    selectedProduct: {
+        flexDirection: "row",
+        justifyContent: "space-between",
+        alignItems: "flex-start",
+        marginBottom: 15,
+    },
+    selectedProductInfo: {
+        flex: 1,
+        paddingRight: 10,
+    },
+    productName: {
+        color: "#F8FAFC",
+        fontSize: 17,
+        fontWeight: "700",
+    },
+    productCode: {
+        color: "#94A3B8",
+        fontSize: 12,
+        marginTop: 5,
+    },
+    productDetail: {
+        color: "#CBD5E1",
+        fontSize: 12,
+        marginTop: 7,
+    },
+    removeText: {
+        color: "#F87171",
+        fontSize: 12,
+        fontWeight: "700",
+    },
+    emptySelection: {
+        color: "#64748B",
+        fontSize: 13,
+        marginBottom: 15,
+    },
+    selectButton: {
+        backgroundColor: "#172D43",
+        borderColor: "#31536F",
+        borderWidth: 1,
+        borderRadius: 10,
+        padding: 13,
+        alignItems: "center",
+    },
+    selectButtonText: {
+        color: "#6EE7F9",
+        fontWeight: "700",
+        fontSize: 13,
+    },
+    arrowContainer: {
+        alignItems: "center",
+        paddingVertical: 15,
+    },
+    arrowText: {
+        color: "#6EE7F9",
+        fontSize: 26,
+        fontWeight: "700",
+    },
+    arrowCaption: {
+        color: "#64748B",
+        fontSize: 9,
+        fontWeight: "800",
+        letterSpacing: 1.5,
+    },
+    quantityCard: {
+        backgroundColor: "#101D2D",
+        borderColor: "#26394F",
+        borderWidth: 1,
+        borderRadius: 16,
+        padding: 17,
+        marginTop: 22,
+    },
+    quantityDescription: {
+        color: "#94A3B8",
+        fontSize: 12,
+        lineHeight: 18,
+        marginTop: 9,
+    },
+    quantityInput: {
+        backgroundColor: "#07111F",
+        borderColor: "#31536F",
+        borderWidth: 1,
+        borderRadius: 10,
+        color: "#F8FAFC",
+        fontSize: 22,
+        fontWeight: "700",
+        padding: 15,
+        marginTop: 15,
+    },
+    quantityExample: {
+        color: "#64748B",
+        fontSize: 11,
+        marginTop: 10,
+        lineHeight: 17,
+    },
+    previewCard: {
+        backgroundColor: "#102B35",
+        borderColor: "#23616A",
+        borderWidth: 1,
+        borderRadius: 15,
+        padding: 18,
+        marginTop: 20,
+        alignItems: "center",
+    },
+    previewTitle: {
+        color: "#6EE7F9",
+        fontSize: 10,
+        fontWeight: "800",
+        letterSpacing: 1.5,
+        marginBottom: 15,
+    },
+    previewProduct: {
+        color: "#F8FAFC",
+        fontSize: 14,
+        fontWeight: "700",
+        textAlign: "center",
+    },
+    previewArrow: {
+        color: "#6EE7F9",
+        fontSize: 23,
+        marginVertical: 7,
+    },
+    previewRatio: {
+        color: "#6EE7F9",
+        fontSize: 13,
+        fontWeight: "800",
+        marginBottom: 9,
+    },
+    saveButton: {
+        backgroundColor: "#6EE7F9",
+        borderRadius: 12,
+        padding: 17,
+        alignItems: "center",
+        marginTop: 25,
+    },
+    disabledButton: {
         opacity: 0.6,
     },
-
-    createButtonText: {
-        color: "#fff",
-        fontSize: 16,
+    saveButtonText: {
+        color: "#06131D",
+        fontSize: 15,
+        fontWeight: "900",
+    },
+    cancelButton: {
+        padding: 15,
+        alignItems: "center",
+        marginTop: 5,
+    },
+    cancelButtonText: {
+        color: "#94A3B8",
+        fontWeight: "700",
+    },
+    modalOverlay: {
+        ...StyleSheet.absoluteFill,
+        backgroundColor: "rgba(0,0,0,0.8)",
+        justifyContent: "center",
+        padding: 15,
+    },
+    selectorModal: {
+        backgroundColor: "#101D2D",
+        borderRadius: 18,
+        borderColor: "#31536F",
+        borderWidth: 1,
+        padding: 17,
+        maxHeight: "85%",
+    },
+    modalHeader: {
+        flexDirection: "row",
+        justifyContent: "space-between",
+        alignItems: "center",
+        marginBottom: 17,
+    },
+    modalTitle: {
+        color: "#F8FAFC",
+        fontSize: 18,
+        fontWeight: "800",
+    },
+    closeText: {
+        color: "#94A3B8",
+        fontSize: 21,
+    },
+    searchInput: {
+        backgroundColor: "#07111F",
+        borderColor: "#31536F",
+        borderWidth: 1,
+        borderRadius: 10,
+        padding: 13,
+        color: "#F8FAFC",
+        fontSize: 13,
+        marginBottom: 12,
+    },
+    productList: {
+        flexGrow: 0,
+    },
+    noProducts: {
+        color: "#94A3B8",
+        textAlign: "center",
+        padding: 25,
+    },
+    productOption: {
+        flexDirection: "row",
+        alignItems: "center",
+        justifyContent: "space-between",
+        paddingVertical: 15,
+        borderBottomColor: "#26394F",
+        borderBottomWidth: 1,
+    },
+    optionInfo: {
+        flex: 1,
+        paddingRight: 10,
+    },
+    optionName: {
+        color: "#F8FAFC",
+        fontSize: 14,
+        fontWeight: "700",
+    },
+    optionCode: {
+        color: "#94A3B8",
+        fontSize: 11,
+        marginTop: 4,
+    },
+    optionDetail: {
+        color: "#94A3B8",
+        fontSize: 11,
+        marginTop: 5,
+    },
+    chooseText: {
+        color: "#6EE7F9",
+        fontSize: 11,
         fontWeight: "800",
     },
 });

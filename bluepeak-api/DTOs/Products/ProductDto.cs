@@ -25,6 +25,9 @@ public decimal? SellingPricePerPack { get; set; }
 
     public int QuantityInStock { get; set; }
 
+    // Physical stock plus stock convertible from parent products.
+    public int AvailableQuantity { get; set; }
+
     public int? PacksInStock { get; set; }
 
     public int? LooseUnitsInStock { get; set; }

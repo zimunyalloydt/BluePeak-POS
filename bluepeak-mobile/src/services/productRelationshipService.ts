@@ -13,13 +13,11 @@ export interface ProductRelationship {
 
     unitsPerParent: number;
 
-    parentSellingPricePerPack: number;
+    parentSellingPrice: number;
     childSellingPrice: number;
-    costPricePerUnit: number;
 
-    totalUnitsInStock: number;
-    packsInStock: number;
-    looseUnitsInStock: number;
+    parentQuantityInStock: number;
+    childQuantityInStock: number;
 
     isActive: boolean;
 }
@@ -30,13 +28,8 @@ export interface CreateProductRelationshipRequest {
     unitsPerParent: number;
 }
 
-/**
- * Retrieve all active packaging relationships
- * belonging to the authenticated organisation.
- */
 export async function getAllProductRelationships():
-    Promise<ProductRelationship[]> {
-
+Promise<ProductRelationship[]> {
     const response = await api.get<ProductRelationship[]>(
         "/product-relationships"
     );
@@ -52,13 +45,9 @@ export async function getAllProductRelationships():
     );
 }
 
-/**
- * Retrieve relationships involving a specific product.
- */
 export async function getProductRelationships(
     productId: number
 ): Promise<ProductRelationship[]> {
-
     if (!Number.isInteger(productId) || productId <= 0) {
         throw new Error("A valid product ID is required.");
     }
@@ -78,13 +67,9 @@ export async function getProductRelationships(
     );
 }
 
-/**
- * Create a parent-child packaging relationship.
- */
 export async function createProductRelationship(
     data: CreateProductRelationshipRequest
 ): Promise<ProductRelationship> {
-
     if (
         !Number.isInteger(data.parentProductId) ||
         data.parentProductId <= 0
