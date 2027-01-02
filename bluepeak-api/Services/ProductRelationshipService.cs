@@ -214,11 +214,6 @@ private static ProductRelationshipDto MapToDto(
     Product parent,
     Product child)
 {
-    var unitsPerParent = Math.Max(1, relationship.UnitsPerParent);
-
-    // The parent owns the shared stock balance.
-    var totalUnits = Math.Max(0, parent.QuantityInStock);
-
     return new ProductRelationshipDto
     {
         ProductRelationshipId =
@@ -232,20 +227,15 @@ private static ProductRelationshipDto MapToDto(
         ChildProductCode = child.ProductCode ?? string.Empty,
         ChildProductName = child.ProductName,
 
-        UnitsPerParent = unitsPerParent,
+        UnitsPerParent = relationship.UnitsPerParent,
 
-        ParentSellingPricePerPack =
-            parent.SellingPricePerPack ?? 0m,
-
+        // Each product maintains its own selling price.
+        ParentSellingPrice = parent.SellingPrice,
         ChildSellingPrice = child.SellingPrice,
 
-        CostPricePerUnit = child.CostPrice ?? 0m,
-
-        TotalUnitsInStock = totalUnits,
-
-        PacksInStock = totalUnits / unitsPerParent,
-
-        LooseUnitsInStock = totalUnits % unitsPerParent,
+        // Each product maintains its own stock.
+        ParentQuantityInStock = parent.QuantityInStock,
+        ChildQuantityInStock = child.QuantityInStock,
 
         IsActive = relationship.IsActive
     };

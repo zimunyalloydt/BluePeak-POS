@@ -187,183 +187,158 @@ public class SaleService : ISaleService
                             "SaleUnitType must be SingleUnit or Pack.");
                     }
 
-                    // ==========================================
-                    // 7. RESOLVE SHARED STOCK SOURCE
-                    // ==========================================
+       // ==========================================
+// 7. RESOLVE INDEPENDENT STOCK SOURCE
+// ==========================================
 
-                    int stockProductId;
-                    int stockQuantity;
-                    int unitsPerPackAtSale;
-                    decimal unitPrice;
+int stockProductId;
+int stockQuantity;
+int unitsPerPackAtSale;
+decimal unitPrice;
 
-                    var parentRelationships = await _context.ProductRelationships
-                        .Where(r =>
-                            r.OrganisationId == organisationId &&
-                            r.IsActive &&
-                            r.ChildProductId == product.ProductId)
-                        .ToListAsync();
+// New online sales always deduct stock from
+// the selected product itself.
+stockProductId = product.ProductId;
 
-                    if (parentRelationships.Count > 1)
-                    {
-                        throw new InvalidOperationException(
-                            $"{product.ProductName} has multiple active parent stock relationships.");
-                    }
+if (saleUnitType == "Pack")
+{
+    if (product.StockType != "Pack" || product.UnitsPerPack <= 0)
+    {
+        throw new InvalidOperationException(
+            $"{product.ProductName} is not configured as a valid pack.");
+    }
 
-                    stockProductId = product.ProductId;
+    if (dto.IsOfflineSync)
+    {
+        // Preserve the historical offline transaction snapshot.
+        if (!item.UnitsPerPackAtSale.HasValue ||
+            !item.StockQuantity.HasValue ||
+            !item.StockProductIdAtSale.HasValue ||
+            !item.UnitPriceAtSale.HasValue)
+        {
+            throw new ArgumentException(
+                $"Offline sale item for {product.ProductName} is missing historical information.");
+        }
 
-                    if (parentRelationships.Count == 1)
-                    {
-                        stockProductId = parentRelationships[0].ParentProductId;
-                    }
+        stockProductId = item.StockProductIdAtSale.Value;
+        unitsPerPackAtSale = item.UnitsPerPackAtSale.Value;
+        stockQuantity = item.StockQuantity.Value;
+        unitPrice = item.UnitPriceAtSale.Value;
 
-                    var stockOwner = await _context.Products
-                        .FirstOrDefaultAsync(p =>
-                            p.ProductId == stockProductId &&
-                            p.OrganisationId == organisationId &&
-                            p.IsActive);
+        if (unitsPerPackAtSale <= 0 ||
+            stockQuantity != checked(item.Quantity * unitsPerPackAtSale) ||
+            unitPrice < 0)
+        {
+            throw new ArgumentException(
+                "Historical pack sale information is invalid.");
+        }
+    }
+    else
+    {
+        // Inventory is stored in individual units.
+// Selling complete packs deducts their underlying units.
+unitsPerPackAtSale = product.UnitsPerPack;
 
-                    if (stockOwner == null)
-                    {
-                        throw new InvalidOperationException(
-                            "The shared stock owner could not be found or is inactive.");
-                    }
+stockQuantity = checked(
+    item.Quantity * product.UnitsPerPack);
 
-                    // ==========================================
-                    // 7A. RESOLVE SALE QUANTITY AND PRICE
-                    // ==========================================
+        if (!product.SellingPricePerPack.HasValue ||
+            product.SellingPricePerPack.Value <= 0)
+        {
+            throw new InvalidOperationException(
+                $"{product.ProductName} has an invalid pack selling price.");
+        }
 
-                    if (saleUnitType == "Pack")
-                    {
-                        if (product.StockType != "Pack" || product.UnitsPerPack <= 0)
-                        {
-                            throw new InvalidOperationException(
-                                $"{product.ProductName} is not configured as a valid pack.");
-                        }
+        unitPrice = product.SellingPricePerPack.Value;
+    }
+}
+else
+{
+    unitsPerPackAtSale = 1;
+    stockQuantity = item.Quantity;
 
-                        if (parentRelationships.Count == 1 &&
-                            parentRelationships[0].UnitsPerParent != product.UnitsPerPack)
-                        {
-                            throw new InvalidOperationException(
-                                "Pack configuration does not match its shared stock relationship.");
-                        }
+    if (dto.IsOfflineSync)
+    {
+        // Older offline records may not contain a stock owner
+        // or stock quantity. Preserve the recorded values when
+        // available, otherwise use the historical single-unit
+        // defaults.
+        if (!item.UnitPriceAtSale.HasValue)
+        {
+            throw new ArgumentException(
+                $"Offline sale item for {product.ProductName} is missing historical pricing.");
+        }
 
-                        if (dto.IsOfflineSync)
-                        {
-                            if (!item.UnitsPerPackAtSale.HasValue ||
-                                !item.StockQuantity.HasValue ||
-                                !item.StockProductIdAtSale.HasValue ||
-                                !item.UnitPriceAtSale.HasValue)
-                            {
-                                throw new ArgumentException(
-                                    $"Offline sale item for {product.ProductName} is missing historical information.");
-                            }
+        stockProductId =
+            item.StockProductIdAtSale ?? product.ProductId;
 
-                            if (item.StockProductIdAtSale.Value != stockProductId)
-                            {
-                                throw new ArgumentException(
-                                    "Historical stock owner does not match the current shared stock owner.");
-                            }
+        stockQuantity =
+            item.StockQuantity ?? item.Quantity;
 
-                            unitsPerPackAtSale = item.UnitsPerPackAtSale.Value;
-                            stockQuantity = item.StockQuantity.Value;
-                            unitPrice = item.UnitPriceAtSale.Value;
+        unitsPerPackAtSale =
+            item.UnitsPerPackAtSale ?? 1;
 
-                            if (unitsPerPackAtSale != product.UnitsPerPack ||
-                                stockQuantity != checked(item.Quantity * unitsPerPackAtSale) ||
-                                unitPrice < 0)
-                            {
-                                throw new ArgumentException(
-                                    "Historical pack sale information is invalid.");
-                            }
-                        }
-                        else
-                        {
-                            unitsPerPackAtSale = product.UnitsPerPack;
+        unitPrice = item.UnitPriceAtSale.Value;
 
-                            stockQuantity = checked(
-                                item.Quantity * unitsPerPackAtSale);
+        if (stockQuantity <= 0 ||
+            unitsPerPackAtSale <= 0 ||
+            unitPrice < 0)
+        {
+            throw new ArgumentException(
+                "Historical single-unit sale information is invalid.");
+        }
+    }
+    else
+    {
+        unitPrice = product.SellingPrice;
+    }
+}
 
-                            if (!product.SellingPricePerPack.HasValue ||
-                                product.SellingPricePerPack.Value <= 0)
-                            {
-                                throw new InvalidOperationException(
-                                    $"{product.ProductName} has an invalid pack selling price.");
-                            }
+// ==========================================
+// 7B. VALIDATE STOCK PRODUCT
+// ==========================================
 
-                            unitPrice = product.SellingPricePerPack.Value;
-                        }
-                    }
-                    else
-                    {
-                        unitsPerPackAtSale = 1;
-                        stockQuantity = item.Quantity;
+// Offline transactions may reference a product that was
+// subsequently deactivated. Do not reject historical sales
+// solely because of its current active status.
+// ==========================================
+// 7B. VALIDATE STOCK PRODUCT
+// ==========================================
 
-                        if (dto.IsOfflineSync)
-                        {
-                            if (!item.UnitPriceAtSale.HasValue)
-                            {
-                                throw new ArgumentException(
-                                    $"Offline sale item for {product.ProductName} is missing historical pricing.");
-                            }
+var stockOwner = await _context.Products
+    .AsNoTracking()
+    .FirstOrDefaultAsync(p =>
+        p.ProductId == stockProductId &&
+        p.OrganisationId == organisationId &&
+        (dto.IsOfflineSync || p.IsActive));
 
-                            if (item.StockProductIdAtSale.HasValue &&
-                                item.StockProductIdAtSale.Value != stockProductId)
-                            {
-                                throw new ArgumentException(
-                                    "Historical stock owner does not match the current shared stock owner.");
-                            }
+if (stockOwner == null)
+{
+    throw new InvalidOperationException(
+        "The stock product could not be found in your organisation.");
+}
 
-                            unitPrice = item.UnitPriceAtSale.Value;
+// ==========================================
+// 7C. AUTOMATIC MULTI-PARENT REPLENISHMENT
+// ==========================================
 
-                            if (unitPrice < 0)
-                            {
-                                throw new ArgumentException(
-                                    "Historical sale prices cannot be negative.");
-                            }
-                        }
-                        else
-                        {
-                            unitPrice = product.SellingPrice;
-                        }
-                    }
+if (!dto.IsOfflineSync)
+{
+    await ReplenishChildStockFromParentsAsync(
+        product.ProductId,
+        stockQuantity,
+        organisationId,
+        userId,
+        clientSaleId);
+}
+    
 
-Console.WriteLine("========== INVENTORY SALE DEBUG ==========");
-
-Console.WriteLine(
-    $"Product: {product.ProductName}"
-);
-
-Console.WriteLine(
-    $"Sale Type: {saleUnitType}"
-);
-
-Console.WriteLine(
-    $"Sale Quantity: {item.Quantity}"
-);
-
-Console.WriteLine(
-    $"Units Per Pack: {product.UnitsPerPack}"
-);
-
-Console.WriteLine(
-    $"Calculated Stock Deduction: {stockQuantity}"
-);
-
-Console.WriteLine(
-    $"Stock Owner ID: {stockProductId}"
-);
-
-Console.WriteLine("==========================================");
-                    // ==========================================
-                    // 8. ATOMIC STOCK DEDUCTION
-                    // ==========================================
-
-                    var stockQuery = _context.Products
-                        .Where(p =>
-                            p.ProductId == stockProductId &&
-                            p.OrganisationId == organisationId &&
-                            p.IsActive &&
-                            p.QuantityInStock >= stockQuantity);
+                  var stockQuery = _context.Products
+    .Where(p =>
+        p.ProductId == stockProductId &&
+        p.OrganisationId == organisationId &&
+        (dto.IsOfflineSync || p.IsActive) &&
+        p.QuantityInStock >= stockQuantity);
 
                     int affectedRows = await stockQuery.ExecuteUpdateAsync(setters =>
                         setters.SetProperty(
@@ -384,6 +359,9 @@ Console.WriteLine("==========================================");
                             $"Insufficient stock for {product.ProductName}. " +
                             $"Required: {stockQuantity}. Available: {availableStock}.");
                     }
+
+                  // ==========================================
+
 
                     // ==========================================
                     // 9. RECORD STOCK MOVEMENT
@@ -557,4 +535,250 @@ Console.WriteLine("==========================================");
             }).ToList()
         };
     }
+
+  private async Task ReplenishChildStockFromParentsAsync(
+    int childProductId,
+    int requiredQuantity,
+    int organisationId,
+    int userId,
+    string clientSaleId)
+{
+    if (requiredQuantity <= 0)
+        return;
+
+    // Child stock is always stored in individual units.
+    int childStock = await _context.Products
+        .Where(p =>
+            p.ProductId == childProductId &&
+            p.OrganisationId == organisationId &&
+            p.IsActive)
+        .Select(p => p.QuantityInStock)
+        .SingleAsync();
+
+    int shortage = Math.Max(0, requiredQuantity - childStock);
+
+    if (shortage == 0)
+        return;
+
+    // Retrieve all active parent relationships.
+    var parents = await (
+        from relationship in _context.ProductRelationships
+        join parent in _context.Products
+            on relationship.ParentProductId equals parent.ProductId
+        where relationship.OrganisationId == organisationId
+            && relationship.ChildProductId == childProductId
+            && relationship.IsActive
+            && parent.OrganisationId == organisationId
+            && parent.IsActive
+            && relationship.UnitsPerParent > 0
+            && parent.QuantityInStock > 0
+        select new
+        {
+            ParentProductId = parent.ProductId,
+            ParentProductName = parent.ProductName,
+            ParentStock = parent.QuantityInStock,
+            ParentStockType = parent.StockType,
+            ParentUnitsPerPack = parent.UnitsPerPack,
+            UnitsPerParent = relationship.UnitsPerParent
+        })
+        .ToListAsync();
+
+    // Calculate available complete parent SKUs.
+    var availableParents = parents.Select(p =>
+    {
+        int unitsPerParentSku = p.ParentStockType == "Pack"
+            ? p.ParentUnitsPerPack
+            : 1;
+
+        if (unitsPerParentSku <= 0)
+        {
+            throw new InvalidOperationException(
+                $"Invalid packaging configuration for {p.ParentProductName}.");
+        }
+
+        int availableParentQuantity =
+            p.ParentStock / unitsPerParentSku;
+
+        return new
+        {
+            p.ParentProductId,
+            p.ParentProductName,
+            p.ParentStock,
+            p.UnitsPerParent,
+            UnitsPerParentSku = unitsPerParentSku,
+            AvailableParentQuantity = availableParentQuantity
+        };
+    })
+    .Where(p => p.AvailableParentQuantity > 0)
+    // Prioritise the parent capable of producing
+    // the greatest number of child units.
+    .OrderByDescending(p =>
+        (long)p.AvailableParentQuantity * p.UnitsPerParent)
+    .ThenBy(p => p.ParentProductId)
+    .ToList();
+
+    foreach (var parentInfo in availableParents)
+    {
+        if (shortage <= 0)
+            break;
+
+        int ratio = parentInfo.UnitsPerParent;
+
+        // Number of complete parent SKUs required.
+        long requiredParents =
+            ((long)shortage + ratio - 1) / ratio;
+
+        int parentQuantity = (int)Math.Min(
+            requiredParents,
+            parentInfo.AvailableParentQuantity);
+
+        if (parentQuantity <= 0)
+            continue;
+
+        // Actual stock is stored in individual units.
+        int parentStockDeduction = checked(
+            parentQuantity * parentInfo.UnitsPerParentSku);
+
+        int childQuantity = checked(
+            parentQuantity * ratio);
+
+        int parentBefore = parentInfo.ParentStock;
+        int childBefore = childStock;
+
+        int parentAfter = checked(
+            parentBefore - parentStockDeduction);
+
+        int childAfter = checked(
+            childBefore + childQuantity);
+
+        // Deduct actual individual units from parent.
+        int parentUpdated = await _context.Products
+            .Where(p =>
+                p.ProductId == parentInfo.ParentProductId &&
+                p.OrganisationId == organisationId &&
+                p.IsActive &&
+                p.QuantityInStock >= parentStockDeduction)
+            .ExecuteUpdateAsync(setters =>
+                setters.SetProperty(
+                    p => p.QuantityInStock,
+                    p => p.QuantityInStock - parentStockDeduction));
+
+        if (parentUpdated != 1)
+        {
+            throw new InvalidOperationException(
+                $"Unable to convert stock from {parentInfo.ParentProductName}. " +
+                "Its inventory changed during the transaction.");
+        }
+
+        // Add converted individual units to child.
+        int childUpdated = await _context.Products
+            .Where(p =>
+                p.ProductId == childProductId &&
+                p.OrganisationId == organisationId &&
+                p.IsActive)
+            .ExecuteUpdateAsync(setters =>
+                setters.SetProperty(
+                    p => p.QuantityInStock,
+                    p => p.QuantityInStock + childQuantity));
+
+        if (childUpdated != 1)
+        {
+            throw new InvalidOperationException(
+                "Unable to add converted stock to the child product.");
+        }
+
+        // Record conversion.
+        var conversion = new StockConversion
+        {
+            OrganisationId = organisationId,
+            ConversionType = "Break",
+
+            ParentProductId = parentInfo.ParentProductId,
+            ChildProductId = childProductId,
+
+            // Number of complete parent SKUs.
+            ParentQuantity = parentQuantity,
+
+            UnitsPerParent = ratio,
+            ChildQuantity = childQuantity,
+
+            PerformedByUserId = userId,
+
+            Notes = $"Automatic stock replenishment for sale {clientSaleId}.",
+
+            CreatedAt = DateTime.UtcNow
+        };
+
+        await _context.StockConversions.AddAsync(conversion);
+        await _context.SaveChangesAsync();
+
+        // Parent movement records actual individual units deducted.
+        var parentMovement = new StockMovement
+        {
+            OrganisationId = organisationId,
+            ProductId = parentInfo.ParentProductId,
+
+            QuantityChange = -parentStockDeduction,
+
+            StockBefore = parentBefore,
+            StockAfter = parentAfter,
+
+            MovementType = "ConversionBreak",
+
+            StockConversionId = conversion.StockConversionId,
+
+            Reference = clientSaleId,
+
+            Notes =
+                $"Automatic replenishment: {parentStockDeduction} " +
+                $"individual units from {parentInfo.ParentProductName}.",
+
+            PerformedByUserId = userId,
+            CreatedAt = DateTime.UtcNow
+        };
+
+        // Child movement records individual units received.
+        var childMovement = new StockMovement
+        {
+            OrganisationId = organisationId,
+            ProductId = childProductId,
+
+            QuantityChange = childQuantity,
+
+            StockBefore = childBefore,
+            StockAfter = childAfter,
+
+            MovementType = "ConversionBreak",
+
+            StockConversionId = conversion.StockConversionId,
+
+            Reference = clientSaleId,
+
+            Notes = $"Stock received from {parentInfo.ParentProductName}",
+
+            PerformedByUserId = userId,
+            CreatedAt = DateTime.UtcNow
+        };
+
+        await _context.StockMovements.AddRangeAsync(
+            parentMovement,
+            childMovement);
+
+        await _context.SaveChangesAsync();
+
+        childStock = childAfter;
+
+        shortage = Math.Max(
+            0,
+            requiredQuantity - childStock);
+    }
+
+    if (shortage > 0)
+    {
+        throw new InvalidOperationException(
+            $"Insufficient stock for child product. " +
+            $"Additional required: {shortage}. " +
+            "Available parent inventory could not cover the sale.");
+    }
+}
 }

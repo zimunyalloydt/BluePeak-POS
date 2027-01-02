@@ -142,15 +142,7 @@ public class StockConversionService : IStockConversionService
                         "and belong to your organisation.");
                 }
 
-                // Packaging conversions initially operate on
-                // independently stocked SingleUnit products.
-                if (parent.StockType != "SingleUnit" ||
-                    child.StockType != "SingleUnit")
-                {
-                    throw new InvalidOperationException(
-                        "Stock conversion currently requires both " +
-                        "products to use SingleUnit stock.");
-                }
+               
 
                 // Find the active direct packaging relationship.
                 var relationship =
@@ -174,49 +166,61 @@ public class StockConversionService : IStockConversionService
                         "The packaging conversion ratio is invalid.");
                 }
 
-                int parentQuantity = dto.ParentQuantity;
+               int parentQuantity = dto.ParentQuantity;
 
-                int childQuantity = checked(
-                    parentQuantity * relationship.UnitsPerParent);
+// ParentQuantity represents complete parent products.
+// Database stock is stored in individual units.
+int parentStockDeduction = parent.StockType == "Pack"
+    ? checked(parentQuantity * parent.UnitsPerPack)
+    : parentQuantity;
 
-                int parentBefore = parent.QuantityInStock;
-                int childBefore = child.QuantityInStock;
+int childQuantity = checked(
+    parentQuantity * relationship.UnitsPerParent);
 
-                int parentAfter;
-                int childAfter;
+int parentBefore = parent.QuantityInStock;
+int childBefore = child.QuantityInStock;
 
-                if (conversionType == "Break")
-                {
-                    if (parentBefore < parentQuantity)
-                    {
-                        throw new InvalidOperationException(
-                            $"Insufficient stock of {parent.ProductName}. " +
-                            $"Required: {parentQuantity}. " +
-                            $"Available: {parentBefore}.");
-                    }
+int parentAfter;
+int childAfter;
 
-                    parentAfter = checked(
-                        parentBefore - parentQuantity);
+if (conversionType == "Break")
+{
 
-                    childAfter = checked(
-                        childBefore + childQuantity);
-                }
-                else
-                {
-                    if (childBefore < childQuantity)
-                    {
-                        throw new InvalidOperationException(
-                            $"Insufficient stock of {child.ProductName}. " +
-                            $"Required: {childQuantity}. " +
-                            $"Available: {childBefore}.");
-                    }
+    if (parent.StockType == "Pack" && parent.UnitsPerPack <= 0)
+{
+    throw new InvalidOperationException(
+        $"Invalid UnitsPerPack configuration for {parent.ProductName}.");
+}
+    if (parentBefore < parentStockDeduction)
+    {
+        throw new InvalidOperationException(
+            $"Insufficient stock of {parent.ProductName}. " +
+            $"Required: {parentStockDeduction} individual units. " +
+            $"Available: {parentBefore}.");
+    }
 
-                    parentAfter = checked(
-                        parentBefore + parentQuantity);
+    parentAfter = checked(
+        parentBefore - parentStockDeduction);
 
-                    childAfter = checked(
-                        childBefore - childQuantity);
-                }
+    childAfter = checked(
+        childBefore + childQuantity);
+}
+else
+{
+    if (childBefore < childQuantity)
+    {
+        throw new InvalidOperationException(
+            $"Insufficient stock of {child.ProductName}. " +
+            $"Required: {childQuantity}. " +
+            $"Available: {childBefore}.");
+    }
+
+    parentAfter = checked(
+        parentBefore + parentStockDeduction);
+
+    childAfter = checked(
+        childBefore - childQuantity);
+}
 
                 // Update both product stocks.
                 parent.QuantityInStock = parentAfter;
@@ -253,9 +257,9 @@ public class StockConversionService : IStockConversionService
 
                     ProductId = parent.ProductId,
 
-                    QuantityChange = conversionType == "Break"
-                        ? -parentQuantity
-                        : parentQuantity,
+                   QuantityChange = conversionType == "Break"
+    ? -parentStockDeduction
+    : parentStockDeduction,
 
                     StockBefore = parentBefore,
                     StockAfter = parentAfter,
@@ -266,8 +270,8 @@ public class StockConversionService : IStockConversionService
 
                     Reference = "StockConversion",
 
-                    Notes = $"{conversionType}: {parentQuantity} " +
-                            $"{parent.ProductName}",
+                    Notes = $"{conversionType}: {parentStockDeduction} + individual units " +
+                            $"of {parent.ProductName}",
 
                     PerformedByUserId = userId,
 

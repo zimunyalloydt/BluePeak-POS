@@ -12,17 +12,16 @@ public class ProductRelationshipDto
     public string ChildProductCode { get; set; } = string.Empty;
     public string ChildProductName { get; set; } = string.Empty;
 
+    // Conversion ratio
     public int UnitsPerParent { get; set; }
 
-    // Pricing
-    public decimal ParentSellingPricePerPack { get; set; }
+    // Independent product pricing
+    public decimal ParentSellingPrice { get; set; }
     public decimal ChildSellingPrice { get; set; }
-    public decimal CostPricePerUnit { get; set; }
 
-    // Shared inventory
-    public int TotalUnitsInStock { get; set; }
-    public int PacksInStock { get; set; }
-    public int LooseUnitsInStock { get; set; }
+    // Independent inventory
+    public int ParentQuantityInStock { get; set; }
+    public int ChildQuantityInStock { get; set; }
 
     public bool IsActive { get; set; }
 }

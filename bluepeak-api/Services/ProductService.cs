@@ -518,83 +518,41 @@ public async Task<bool> DeleteAsync(int id)
 private async Task<List<ProductDto>> MapProductsToDtosAsync(
     List<Product> products)
 {
-    var organisationId = CurrentOrganisationId;
-
-    var productIds = products
-        .Select(p => p.ProductId)
-        .ToList();
-
-    var relationships = await _context.ProductRelationships
-        .Where(r =>
-            r.OrganisationId == organisationId &&
-            r.IsActive &&
-            productIds.Contains(r.ChildProductId))
-        .ToListAsync();
-
-    var parentIds = relationships
-        .Select(r => r.ParentProductId)
-        .Distinct()
-        .ToList();
-
-    var parents = await _context.Products
-        .Where(p =>
-            p.OrganisationId == organisationId &&
-            parentIds.Contains(p.ProductId))
-        .ToDictionaryAsync(p => p.ProductId);
-
     var result = new List<ProductDto>();
 
     foreach (var product in products)
     {
-        var parentRelationships = relationships
-            .Where(r => r.ChildProductId == product.ProductId)
-            .ToList();
-
-        if (parentRelationships.Count > 1)
-        {
-            throw new InvalidOperationException(
-                $"Product {product.ProductName} has multiple active parent relationships. Resolve these before enabling shared stock.");
-        }
-
-        var stockOwner = product;
-
-        if (parentRelationships.Count == 1)
-        {
-            var parentId = parentRelationships[0].ParentProductId;
-
-            if (!parents.TryGetValue(parentId, out stockOwner!))
-            {
-                throw new InvalidOperationException(
-                    $"Stock owner {parentId} was not found.");
-            }
-        }
-
-        result.Add(MapToDto(product, stockOwner));
+        result.Add(MapToDto(product));
     }
 
     return result;
 }
 
-private static ProductDto MapToDto(
-    Product product,
-    Product stockOwner)
+private static ProductDto MapToDto(Product product)
 {
     int unitsPerPack = Math.Max(1, product.UnitsPerPack);
 
-    int sharedStock = stockOwner.QuantityInStock;
+    int stock = Math.Max(0, product.QuantityInStock);
 
     return new ProductDto
     {
         ProductId = product.ProductId,
+
         ProductCode = product.ProductCode ?? "",
+
         ProductName = product.ProductName,
+
         Barcode = product.Barcode,
 
-        StockProductId = stockOwner.ProductId,
-        StockQuantityInStock = sharedStock,
+        // Every product owns its own inventory.
+        StockProductId = product.ProductId,
+
+        StockQuantityInStock = stock,
 
         SellingPrice = product.SellingPrice,
+
         SellingPricePerPack = product.SellingPricePerPack,
+
         CostPrice = product.CostPrice,
 
         Profit = product.CostPrice.HasValue
@@ -602,19 +560,21 @@ private static ProductDto MapToDto(
             : null,
 
         StockType = product.StockType,
-        UnitsPerPack = product.UnitsPerPack,
 
-        QuantityInStock = sharedStock,
+        UnitsPerPack = unitsPerPack,
+
+        QuantityInStock = stock,
 
         PacksInStock = product.StockType == "Pack"
-            ? sharedStock / unitsPerPack
+            ? stock / unitsPerPack
             : 0,
 
         LooseUnitsInStock = product.StockType == "Pack"
-            ? sharedStock % unitsPerPack
-            : sharedStock,
+            ? stock % unitsPerPack
+            : stock,
 
         IsActive = product.IsActive,
+
         ImageUrl = product.ImageUrl
     };
 }
